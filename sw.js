@@ -1,7 +1,7 @@
 // Offline app shell. Same-origin files are network-first, so a new deploy shows up on the next load
 // while online; the cache is the fallback offline. Bump VERSION when the shell list changes.
 const PREFIX = 'mamad-';
-const VERSION = PREFIX + 'v5';
+const VERSION = PREFIX + 'v6';
 const SHELL = [
   './', 'index.html', 'style.css', 'main.js', 'audio.js', 'characters.js', 'art.js', 'puzzle.js', 'intercept.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
