@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ממ״ד</title>
+<meta name="theme-color" content="#a8dde3">
+<meta name="color-scheme" content="light">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="ממ״ד">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/fredoka-hebrew.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="home">
+<div class="rotate" aria-live="polite"><i aria-hidden="true"></i>סובבו את הטלפון לאורך</div>
+
+<div class="bg" aria-hidden="true">
+  <div class="bg-home"><div class="clouds"></div><div class="skyline" id="homeSkyline"></div></div>
+  <div class="bg-puzzle"><div class="house" id="puzzleHouse"></div><div class="earth"></div></div>
+  <div class="bg-chars"></div>
+  <div class="bg-intercept"></div>
+</div>
+
+<div class="app">
+
+  <section id="home" class="screen">
+    <div class="topbar">
+      <div class="purse"><span class="coin" aria-hidden="true"></span><b id="coinsHome">0</b></div>
+      <div class="toggles">
+        <button class="chip" id="musicBtn" type="button">מוזיקה</button>
+        <button class="chip" id="sfxBtn" type="button">אפקטים</button>
+      </div>
+    </div>
+    <h1 class="logo"><span class="logo-word">ממ״ד</span><small>משחקים לזמן שבין האזעקות</small></h1>
+    <div class="hero">
+      <div class="bubble" id="heroBubble" dir="auto"></div>
+      <button class="hero-char" id="heroChar" type="button" aria-label="דבר עם הדמות"></button>
+      <div class="plate"><b id="heroName"></b><span id="heroTag"></span></div>
+    </div>
+    <div class="menu">
+      <button class="btn btn-orange" id="goPuzzle" type="button"><b>פאזל לבנים</b><small><span class="crown" aria-hidden="true"></span><span id="bestP">0</span></small></button>
+      <button class="btn btn-red" id="goIntercept" type="button"><b>כיפת ממ״ד</b><small><span class="crown" aria-hidden="true"></span><span id="bestI">0</span></small></button>
+      <button class="btn btn-teal" id="goChars" type="button"><b>דמויות ונשקים</b></button>
+    </div>
+  </section>
+
+  <section id="chars" class="screen" hidden>
+    <div class="topbar">
+      <button class="chip" data-back type="button">חזרה</button>
+      <div class="purse"><span class="coin" aria-hidden="true"></span><b id="coinsChars">0</b></div>
+    </div>
+    <h2 class="screen-title">12 דמויות מהממ״ד</h2>
+    <div class="detail" id="detail">
+      <div class="detail-art" id="detailArt"></div>
+      <div class="detail-text">
+        <b id="detailName"></b>
+        <span id="detailTag"></span>
+        <div class="power"><small>בפאזל</small><b id="detailPower"></b><span id="detailDesc"></span></div>
+        <div class="power weapon"><span class="w-icon" id="detailWIcon"></span><div><small>נשק בכיפת ממ״ד</small><b id="detailWeapon"></b><span id="detailWDesc"></span></div></div>
+        <button class="btn btn-orange small" id="detailBtn" type="button"></button>
+      </div>
+    </div>
+    <div class="grid" id="charGrid"></div>
+    <p class="poc-note">האיורים כאן הם ציור מחדש לצורך ה־POC בהשראת הסרטון, לא האיורים המקוריים של היוצרים.</p>
+  </section>
+
+  <section id="puzzle" class="screen game" hidden>
+    <div class="phud">
+      <div class="phud-side">
+        <button class="round-btn" data-back type="button" aria-label="יציאה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"/></svg></button>
+        <div class="purse small"><span class="coin" aria-hidden="true"></span><b id="pCoins">0</b></div>
+      </div>
+      <div class="pill score-pill"><b id="pScore">0</b></div>
+      <div class="phud-side best"><span class="crown" aria-hidden="true"></span><b id="pBestTop">0</b></div>
+    </div>
+    <div class="status" id="pStatus"></div>
+    <div class="stage" id="pStage">
+      <canvas id="pCanvas" aria-label="לוח הפאזל"></canvas>
+      <div class="sababa" id="pToast" aria-live="polite"></div>
+      <div class="coach" id="pCoach" hidden><span class="hand" aria-hidden="true"></span><span>גררו חלק ללוח.<br>שורה או עמודה מלאה מתפוצצת</span></div>
+      <div class="over" id="pPause" hidden>
+        <div class="over-card">
+          <h2>הפסקה</h2>
+          <p>הלבנים מחכות בממ״ד.</p>
+          <button class="btn btn-green small" id="pResume" type="button">המשך</button>
+          <button class="btn btn-ghost small" data-back type="button">יציאה</button>
+        </div>
+      </div>
+      <div class="over" id="pOver" hidden>
+        <div class="over-card">
+          <div class="over-art" id="pOverArt"></div>
+          <h2>נגמר המקום בממ״ד</h2>
+          <p class="over-line" id="pOverLine" dir="auto"></p>
+          <p>ניקוד <b id="pFinal">0</b> · שיא <b id="pBest">0</b></p>
+          <button class="btn btn-orange small" id="pRescue" type="button" hidden></button>
+          <button class="btn btn-green small" id="pAgain" type="button">עוד סיבוב</button>
+          <button class="btn btn-ghost small" data-back type="button">לתפריט</button>
+        </div>
+      </div>
+    </div>
+    <div class="strip">
+      <div class="avatar" id="pAvatar"></div>
+      <div class="bubble side" id="pBubble" dir="auto"></div>
+      <button class="power-btn" id="pPower" type="button"><b id="pPowerName"></b><span class="meter"><i id="pMeter"></i></span></button>
+    </div>
+  </section>
+
+  <section id="intercept" class="screen game" hidden>
+    <div class="ihud">
+      <button class="round-btn pause" id="iPauseBtn" type="button" aria-label="השהיה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6 V18 M15 6 V18"/></svg></button>
+      <b class="lvl">שלב <span id="iLvl">1</span></b>
+      <div class="pill timer"><b id="iTimer">00:30</b></div>
+      <div class="hp" id="iHp" aria-label="חוזק העיר"></div>
+    </div>
+    <div class="stage" id="iStage">
+      <div class="frame"><canvas id="iCanvas" aria-label="שמי העיר"></canvas></div>
+      <div class="coach" id="iCoach" hidden><span class="hand" aria-hidden="true"></span><span>געו בשמיים קצת לפני הטיל.<br>הפיצוץ מיירט אותו</span></div>
+      <div class="iscore"><span>ניקוד <b id="iScore">0</b></span><span class="purse small"><span class="coin" aria-hidden="true"></span><b id="iCoins">0</b></span></div>
+      <div class="over" id="iPause" hidden>
+        <div class="over-card">
+          <h2>הפסקה</h2>
+          <p>הטילים מחכים. גם אנחנו.</p>
+          <button class="btn btn-green small" id="iResume" type="button">המשך</button>
+          <button class="btn btn-ghost small" data-back type="button">יציאה</button>
+        </div>
+      </div>
+      <div class="over" id="iOver" hidden>
+        <div class="over-card">
+          <div class="over-art" id="iOverArt"></div>
+          <h2>העיר ספגה מספיק</h2>
+          <p class="over-line" id="iOverLine" dir="auto"></p>
+          <p>שלב <b id="iWave">1</b> · ניקוד <b id="iFinal">0</b> · שיא <b id="iBest">0</b></p>
+          <button class="btn btn-green small" id="iAgain" type="button">עוד סבב</button>
+          <button class="btn btn-ghost small" data-back type="button">לתפריט</button>
+        </div>
+      </div>
+    </div>
+    <div class="strip">
+      <div class="avatar" id="iAvatar"></div>
+      <div class="bubble side" id="iBubble" dir="auto"></div>
+      <button class="power-btn weapon-btn" id="iPower" type="button"><span class="w-icon" id="iWIcon"></span><b id="iWName"></b><span class="meter"><i id="iMeter"></i></span></button>
+    </div>
+  </section>
+
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
