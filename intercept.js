@@ -1,6 +1,7 @@
 // כיפת ממ״ד: tap the sky to send an interceptor; its blast takes out what falls inside it.
 // Each stage runs on a clock; survive it and the next stage starts. The character's weapon charges on kills.
 import { SKYLINE, WEAPONS, weaponSvg, svgImage, watchDpr } from './art.js';
+import { mulberry32 } from './daily.js';
 
 const OL = '#1d1a1e';
 
@@ -8,6 +9,9 @@ export function createIntercept(cv, hooks) {
   const ctx = cv.getContext('2d');
   let W, H, k, ground, turret, dpr = 1, st, raf = 0, last = 0, bg = null, sprites = {}, weaponImg = null, weaponId = 'interceptor';
   const sky = svgImage(SKYLINE);
+  // What falls, where and when is planned when a stage starts. The daily challenge passes rngFor(stage), a
+  // seeded stream per stage, so a stage is the same for everyone however the last one went. Effects stay on Math.random.
+  let rngFor = null;
 
   // ---------- static art (once per size) ----------
   function resize() {
@@ -157,15 +161,15 @@ export function createIntercept(cv, hooks) {
 
   // ---------- game state ----------
   const fresh = () => ({ wave: 0, score: 0, kills: 0, health: 100, missiles: [], shots: [], blasts: [], parts: [], smoke: [], fires: [], rings: [],
-    spawnT: 0, every: 1.5, cool: 0, phase: 'siren', phaseT: 0, time: 0, dur: 30, shake: 0, flash: 0, flashC: '255,120,60', banner: '', sub: '',
-    special: null, overT: 0, shield: 0, auto: 0, autoT: 0, slow: 0, slowF: 1, hold: 0, lastSec: -1 });
+    plan: [], next: 0, playT: 0, cool: 0, phase: 'siren', phaseT: 0, time: 0, dur: 30, shake: 0, flash: 0, flashC: '255,120,60', banner: '', sub: '',
+    special: null, overT: 0, shield: 0, auto: 0, autoT: 0, slow: 0, slowF: 1, hold: 0, holdUntil: 0, lastSec: -1, log: [] });
 
   function startWave(n) {
     st.wave = n;
     st.dur = 25 + Math.min(n, 5) * 5;
     st.time = st.dur;
-    st.every = Math.max(0.42, 1.45 - n * 0.13);
-    st.spawnT = 0.4;
+    st.plan = planWave(n, st.dur, rngFor ? rngFor(n) : Math.random);
+    st.next = 0; st.playT = 0; st.holdUntil = 0;
     st.phase = 'siren'; st.phaseT = 2.2;
     st.banner = 'צבע אדום'; st.sub = `שלב ${n}`;
     st.lastSec = -1;
@@ -173,14 +177,31 @@ export function createIntercept(cv, hooks) {
     hooks.onTick?.(Math.ceil(st.time), st);
   }
 
-  function spawn(x0, y0, kind) {
-    const n = st.wave;
-    if (!kind) kind = n >= 2 && Math.random() < 0.2 ? 'drone' : n >= 3 && Math.random() < 0.2 ? 'cluster' : 'rocket';
-    const tx = 20 * k + Math.random() * (W - 40 * k);
-    const sx = x0 ?? 20 * k + Math.random() * (W - 40 * k), sy = y0 ?? -20 * k;
-    const speed = (kind === 'drone' ? 34 + n * 3 : 46 + n * 7 + Math.random() * 16) * k;
+  // The whole stage's launches, in stage time from the end of the siren: when, what, from and to where
+  // (as fractions of the sky). Planned up front, so the frame rate never changes what falls.
+  function planWave(n, dur, r) {
+    const every = Math.max(0.42, 1.45 - n * 0.13), plan = [];
+    for (let at = 0.4; at < dur; at += every * (0.6 + r() * 0.8)) {
+      const kind = n >= 2 && r() < 0.2 ? 'drone' : n >= 3 && r() < 0.2 ? 'cluster' : 'rocket';
+      plan.push({ at, kind, tx: r(), sx: r(), v: r(), t: r() * 6, split: r(), seed: Math.floor(r() * 4294967296) });
+    }
+    return plan;
+  }
+  const across = (f) => 20 * k + f * (W - 40 * k);
+  // A cluster's three rockets use their own stream (seeded in the plan), so whether it was shot down
+  // first never shifts anything else.
+  function launch(p, x0, y0, sub) {
+    const n = st.wave, kind = p.kind;
+    const tx = across(p.tx), sx = x0 ?? across(p.sx), sy = y0 ?? -20 * k;
+    const speed = (kind === 'drone' ? 34 + n * 3 : 46 + n * 7 + p.v * 16) * k;
     const dx = tx - sx, dy = ground - sy, d = Math.hypot(dx, dy);
-    st.missiles.push({ kind, x: sx, y: sy, vx: (dx / d) * speed, vy: (dy / d) * speed, t: Math.random() * 6, split: kind === 'cluster' ? ground * (0.3 + Math.random() * 0.2) : null, puffT: 0 });
+    const split = kind === 'cluster' ? ground * (0.3 + p.split * 0.2) : null;
+    st.missiles.push({ kind, x: sx, y: sy, vx: (dx / d) * speed, vy: (dy / d) * speed, t: p.t, split, seed: p.seed, puffT: 0 });
+    if (!sub && st.log.length < 400) st.log.push([st.wave, kind, +p.at.toFixed(4), +p.sx.toFixed(4), +p.tx.toFixed(4)]);
+  }
+  function splitCluster(m) {
+    const r = rngFor ? mulberry32(m.seed) : Math.random;
+    for (let i = 0; i < 3; i++) launch({ kind: 'rocket', tx: r(), v: r(), t: r() * 6 }, m.x, m.y, true);
   }
 
   function boomAt(x, y, r, chain) {
@@ -212,8 +233,8 @@ export function createIntercept(cv, hooks) {
   // ---------- weapons ----------
   function applyWeapon(effect) {
     const w = WEAPONS[weaponId];
-    if (effect === 'sweep') { st.missiles.forEach(kill); st.flash = 0.6; st.flashC = '255,240,170'; st.shake = 16; st.hold = 1.5; }
-    if (effect === 'wave') { st.rings.push({ r: 0, t: 0 }); st.hold = 3; st.shake = 8; }
+    if (effect === 'sweep') { st.missiles.forEach(kill); st.flash = 0.6; st.flashC = '255,240,170'; st.shake = 16; st.hold = 1.5; st.holdUntil = st.playT + 1.5; }
+    if (effect === 'wave') { st.rings.push({ r: 0, t: 0 }); st.hold = 3; st.holdUntil = st.playT + 3; st.shake = 8; }
     if (effect === 'shield') st.shield = 8;
     if (effect === 'auto') { st.auto = 6; st.autoT = 0; }
     if (effect === 'slow') { st.slow = 7; st.slowF = 0.3; for (let i = 0; i < 14; i++) st.smoke.push({ x: Math.random() * W, y: Math.random() * ground * 0.9, r: (30 + Math.random() * 30) * k, t: 0, life: 7, c: '196,214,170' }); }
@@ -248,9 +269,12 @@ export function createIntercept(cv, hooks) {
       st.time = Math.max(0, st.time - dt);
       const sec = Math.ceil(st.time);
       if (sec !== st.lastSec) { st.lastSec = sec; hooks.onTick?.(sec, st); }
-      if (st.time > 0 && st.hold <= 0) {
-        st.spawnT -= dt;
-        if (st.spawnT <= 0) { spawn(); st.spawnT = st.every * (0.6 + Math.random() * 0.8); }
+      // Every launch planned up to now goes out, however long the frame was. A weapon that holds the sky
+      // (sweep, shockwave) cancels the launches planned during the hold.
+      st.playT += dt;
+      while (st.next < st.plan.length && st.plan[st.next].at <= st.playT) {
+        const p = st.plan[st.next++];
+        if (p.at >= st.holdUntil) launch(p); // hold measured in stage time, so the cut is the same at any FPS
       }
       if (st.time <= 0 && st.missiles.length === 0 && !st.special) {
         st.phase = 'between'; st.phaseT = 2.8;
@@ -280,11 +304,14 @@ export function createIntercept(cv, hooks) {
       if (m.kind !== 'drone' && m.puffT <= 0 && st.smoke.length < 140) { m.puffT = 0.07; st.smoke.push({ x: m.x - m.vx * 0.06, y: m.y - m.vy * 0.06, r: 3 * k, t: 0, life: 0.9, c: '235,235,235' }); }
       if (m.split && m.y > m.split) {
         m.dead = true;
-        for (let i = 0; i < 3; i++) spawn(m.x, m.y, 'rocket');
+        splitCluster(m);
       }
       if (!m.dead && st.shield > 0 && Math.hypot(m.x - turret.x, m.y - turret.y) < shieldR) { kill(m); continue; }
-      if (!m.dead && m.y >= ground) { m.dead = true; impact(m); }
+      if (!m.dead && m.y >= ground) { m.dead = true; impact(m); if (st.phase === 'over') break; }
     }
+    // A fatal hit ends the game on this frame: nothing after it may score, so the game-over card,
+    // the best and the daily result all show the same number.
+    if (st.phase === 'over') { st.missiles = st.missiles.filter((m) => !m.dead); return; }
     for (const s of st.shots) {
       const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), step = 760 * k * dt;
       s.a = Math.atan2(dy, dx);
@@ -325,7 +352,7 @@ export function createIntercept(cv, hooks) {
   // ---------- render ----------
   function frame(now) {
     raf = requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000 || 0)); last = now;
     if ((window.devicePixelRatio || 1) !== dpr) resize(); // backup for browsers that miss the media query change
     try {
       update(dt); render(now);
@@ -470,8 +497,9 @@ export function createIntercept(cv, hooks) {
   watchDpr(() => { if (st) { resize(); if (!raf) render(performance.now()); } });
 
   return {
-    start(weapon) {
+    start(weapon, opts = {}) {
       setWeapon(weapon);
+      rngFor = opts.rngFor || null;
       resize(); lastBox = stageEl.clientWidth + 'x' + stageEl.clientHeight;
       st = fresh(); last = performance.now(); startWave(1); hooks.onScore?.(0, st);
       if (!raf) raf = requestAnimationFrame(frame);

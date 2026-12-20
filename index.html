@@ -49,6 +49,7 @@
     <div class="menu">
       <button class="btn btn-orange" id="goPuzzle" type="button"><b>פאזל לבנים</b><small><span class="crown" aria-hidden="true"></span><span id="bestP">0</span></small></button>
       <button class="btn btn-red" id="goIntercept" type="button"><b>כיפת ממ״ד</b><small><span class="crown" aria-hidden="true"></span><span id="bestI">0</span></small></button>
+      <button class="btn btn-gold" id="goDaily" type="button"><b>אתגר יומי</b><small id="dailyBadge"></small></button>
       <button class="btn btn-teal" id="goChars" type="button"><b>דמויות ונשקים</b></button>
     </div>
   </section>
@@ -71,6 +72,25 @@
     </div>
     <div class="grid" id="charGrid"></div>
     <p class="poc-note">האיורים כאן הם ציור מחדש לצורך ה־POC בהשראת הסרטון, לא האיורים המקוריים של היוצרים.</p>
+  </section>
+
+  <section id="daily" class="screen" hidden>
+    <div class="topbar">
+      <button class="chip" data-back type="button">חזרה</button>
+      <div class="purse streak"><span class="flame" aria-hidden="true"></span><b id="dStreakTop">0</b></div>
+    </div>
+    <h2 class="screen-title">אתגר יומי <bdi dir="ltr" id="dNum">#1</bdi></h2>
+    <div class="daily-hero"><div class="daily-art" id="dArt"></div></div>
+    <div class="daily-card">
+      <p class="daily-game">היום: <b id="dGame"></b></p>
+      <p class="daily-note" id="dNote"></p>
+      <div class="daily-stats">
+        <div><small>התוצאה שלך היום</small><b id="dScore">—</b></div>
+        <div><small>רצף ימים</small><b id="dStreak">0</b></div>
+      </div>
+      <p class="daily-next">אתגר חדש בעוד <b id="dCount" dir="ltr">00:00:00</b></p>
+      <button class="btn btn-green" id="dPlay" type="button"><b id="dPlayLabel">לשחק</b></button>
+    </div>
   </section>
 
   <section id="puzzle" class="screen game" hidden>
@@ -101,8 +121,12 @@
           <h2>נגמר המקום בממ״ד</h2>
           <p class="over-line" id="pOverLine" dir="auto"></p>
           <p>ניקוד <b id="pFinal">0</b> · שיא <b id="pBest">0</b></p>
+          <p class="daily-tag" id="pDTag" hidden></p>
           <button class="btn btn-orange small" id="pRescue" type="button" hidden></button>
-          <button class="btn btn-green small" id="pAgain" type="button">עוד סיבוב</button>
+          <div class="over-row">
+            <button class="btn btn-green small" id="pAgain" type="button">עוד סיבוב</button>
+            <button class="btn btn-teal small" id="pShare" type="button">שתפו</button>
+          </div>
           <button class="btn btn-ghost small" data-back type="button">לתפריט</button>
         </div>
       </div>
@@ -124,7 +148,7 @@
     <div class="stage" id="iStage">
       <div class="frame"><canvas id="iCanvas" aria-label="שמי העיר"></canvas></div>
       <div class="coach" id="iCoach" hidden><span class="hand" aria-hidden="true"></span><span>געו בשמיים קצת לפני הטיל.<br>הפיצוץ מיירט אותו</span></div>
-      <div class="iscore"><span>ניקוד <b id="iScore">0</b></span><span class="purse small"><span class="coin" aria-hidden="true"></span><b id="iCoins">0</b></span></div>
+      <div class="iscore"><span class="dtag" id="iRunTag" hidden></span><span>ניקוד <b id="iScore">0</b></span><span class="purse small"><span class="coin" aria-hidden="true"></span><b id="iCoins">0</b></span></div>
       <div class="over" id="iPause" hidden>
         <div class="over-card">
           <h2>הפסקה</h2>
@@ -139,7 +163,11 @@
           <h2>העיר ספגה מספיק</h2>
           <p class="over-line" id="iOverLine" dir="auto"></p>
           <p>שלב <b id="iWave">1</b> · ניקוד <b id="iFinal">0</b> · שיא <b id="iBest">0</b></p>
-          <button class="btn btn-green small" id="iAgain" type="button">עוד סבב</button>
+          <p class="daily-tag" id="iDTag" hidden></p>
+          <div class="over-row">
+            <button class="btn btn-green small" id="iAgain" type="button">עוד סבב</button>
+            <button class="btn btn-teal small" id="iShare" type="button">שתפו</button>
+          </div>
           <button class="btn btn-ghost small" data-back type="button">לתפריט</button>
         </div>
       </div>

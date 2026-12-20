@@ -31,8 +31,10 @@ export function createPuzzle(cv, hooks) {
   const ctx = cv.getContext('2d');
   let st, prev = null, W, H, cs, m, bx, by, trayY, dpr = 1, drag = null, fx = [], chips = [], pops = new Map(), target = null, hover = null, raf = 0, shake = 0;
   let bgC = null, sprites = [], comboT = 0;
+  // deal(n) gives the seeded stream for the n-th tray of the daily challenge; null in normal play.
+  let deal = null, rnd = Math.random;
 
-  const fresh = () => ({ grid: Array(N * N).fill(-1), tray: [null, null, null], score: 0, streak: 0, over: false, mult: 0, dbl: 0, hammer: 0 });
+  const fresh = () => ({ grid: Array(N * N).fill(-1), tray: [null, null, null], score: 0, streak: 0, over: false, mult: 0, dbl: 0, hammer: 0, deals: 0 });
 
   // Fit shaft + board + tray (11.8 cells tall) into the stage box, both ways.
   function resize() {
@@ -142,15 +144,30 @@ export function createPuzzle(cv, hooks) {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (canPlace(cells, x, y)) return true;
     return false;
   }
-  const randomColor = () => (Math.random() < 0.78 ? Math.floor(Math.random() * BLUES) : BLUES + Math.floor(Math.random() * (COLORS.length - BLUES)));
-  const randomPiece = () => ({ cells: SHAPES[Math.floor(Math.random() * SHAPES.length)], color: randomColor() });
+  const randomColor = () => (rnd() < 0.78 ? Math.floor(rnd() * BLUES) : BLUES + Math.floor(rnd() * (COLORS.length - BLUES)));
+  const randomPiece = () => ({ cells: SHAPES[Math.floor(rnd() * SHAPES.length)], color: randomColor() });
+  // Daily: the n-th tray is three pieces from its own seeded stream, 3 draws per piece, never looking at
+  // the board, so every player gets the same trays in the same order whatever they did on the board.
+  // Normal play retries until one piece fits.
   function refill() {
+    if (deal) {
+      rnd = deal(st.deals++);
+      st.tray = [randomPiece(), randomPiece(), randomPiece()];
+      rnd = Math.random;
+      return;
+    }
     let set;
     for (let i = 0; i < 30; i++) {
       set = [randomPiece(), randomPiece(), randomPiece()];
       if (set.some((p) => fitsAnywhere(p.cells))) break;
     }
     st.tray = set;
+  }
+  // Abilities that bring new pieces stay off the daily sequence.
+  function reroll() {
+    const d = deal; deal = null;
+    refill();
+    deal = d;
   }
   function fullLines(grid) {
     const rows = [], cols = [];
@@ -180,7 +197,7 @@ export function createPuzzle(cv, hooks) {
   }
 
   function place(i, gx, gy) {
-    prev = clone({ grid: st.grid, tray: st.tray, score: st.score, streak: st.streak, mult: st.mult, dbl: st.dbl });
+    prev = clone({ grid: st.grid, tray: st.tray, score: st.score, streak: st.streak, mult: st.mult, dbl: st.dbl, deals: st.deals });
     const p = st.tray[i];
     const pnow = performance.now();
     p.cells.forEach(([x, y]) => { const k = (gy + y) * N + gx + x; st.grid[k] = p.color; pops.set(k, pnow); });
@@ -215,7 +232,7 @@ export function createPuzzle(cv, hooks) {
     switch (id) {
       case 'bomb': case 'row': case 'cross': target = { id }; return 'target';
       case 'hammer': st.hammer = 3; target = { id }; return 'target';
-      case 'shuffle': refill(); break;
+      case 'shuffle': reroll(); break;
       case 'singles': st.tray = [0, 1, 2].map(() => ({ cells: [[0, 0]], color: randomColor() })); break;
       case 'undo':
         if (!prev) return false;
@@ -405,7 +422,7 @@ export function createPuzzle(cv, hooks) {
   watchDpr(() => { if (st) resize(); });
 
   return {
-    start() { st = fresh(); prev = null; target = null; fx = []; chips = []; pops.clear(); refill(); resize(); hooks.onScore?.(0, st); if (!raf) raf = requestAnimationFrame(draw); },
+    start(opts = {}) { deal = opts.deal || null; rnd = Math.random; st = fresh(); prev = null; target = null; fx = []; chips = []; pops.clear(); refill(); resize(); hooks.onScore?.(0, st); if (!raf) raf = requestAnimationFrame(draw); },
     stop() { cancelAnimationFrame(raf); raf = 0; drag = null; },
     pause() { cancelAnimationFrame(raf); raf = 0; drag = null; },
     resume() { if (!raf && st) raf = requestAnimationFrame(draw); },
@@ -416,5 +433,7 @@ export function createPuzzle(cv, hooks) {
     get state() { return st; },
     get targeting() { return !!target; },
     get dragging() { return !!drag; },
+    // board geometry in CSS px, for tests that drag pieces like a player
+    get geom() { return { bx, by, cs, trayY, W }; },
   };
 }

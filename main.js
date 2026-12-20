@@ -3,12 +3,14 @@ import { CHARACTERS, byId, svgChar, LEGACY, LEGACY_REFUND } from './characters.j
 import { createPuzzle } from './puzzle.js';
 import { createIntercept } from './intercept.js';
 import { SKYLINE, HOUSE, EARTH_TILE, WEAPONS, weaponSvg } from './art.js';
+import { today, dayNumber, gameOf, shortDate, msToNext, countdown, rngFor, streakNow, claim, parseDay } from './daily.js';
+import { GAMES, renderCard, shareCard } from './share.js';
 
 const $ = (id) => document.getElementById(id);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const store = {
   get(k, d) { try { const v = localStorage.getItem('mamad2-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('mamad2-' + k, JSON.stringify(v)); } catch {} },
+  set(k, v) { try { localStorage.setItem('mamad2-' + k, JSON.stringify(v)); return true; } catch { return false; } },
 };
 // Saves are read defensively: any missing, corrupt or old-format field falls back to a default,
 // and ids of characters from the first POC are mapped to their new counterparts (or refunded).
@@ -29,17 +31,21 @@ function loadSave() {
   const raw = store.get('owned', null);
   (Array.isArray(raw) ? raw : []).forEach((id) => {
     if (typeof id !== 'string') return;
-    const to = IDS.has(id) ? id : LEGACY[id];
+    const to = IDS.has(id) ? id : Object.hasOwn(LEGACY, id) ? LEGACY[id] : null;
     if (to && !s.owned.includes(to)) s.owned.push(to);
-    else if (!to && LEGACY_REFUND[id]) s.coins += LEGACY_REFUND[id];
+    else if (!to && Object.hasOwn(LEGACY_REFUND, id)) s.coins += LEGACY_REFUND[id];
   });
   CHARACTERS.filter((c) => !c.price).forEach((c) => { if (!s.owned.includes(c.id)) s.owned.push(c.id); });
   if (typeof s.sel !== 'string') s.sel = 'savta';
-  if (!IDS.has(s.sel)) s.sel = LEGACY[s.sel] || 'savta';
+  if (!IDS.has(s.sel)) s.sel = Object.hasOwn(LEGACY, s.sel) ? LEGACY[s.sel] : 'savta';
   if (!s.owned.includes(s.sel)) s.sel = 'savta';
   return s;
 }
 const save = loadSave();
+// The daily record lives in its own key and is read fresh each time, never kept in `save`: another tab
+// or an old copy of the page can then never write back a stale day.
+const readDay = () => parseDay(store.get('day', null));
+const writeDay = (d) => store.set('day', d);
 const persist = () => Object.entries(save).forEach(([k, v]) => store.set(k, v));
 const me = () => byId(save.sel);
 persist(); // writes back the migrated save once, so old ids are never refunded twice
@@ -93,8 +99,8 @@ function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
   }, ms);
 }
 
-const SCREENS = ['home', 'chars', 'puzzle', 'intercept'];
-const THEME = { home: '#9fd8df', chars: '#143236', puzzle: '#a8dde3', intercept: '#6b421f' };
+const SCREENS = ['home', 'chars', 'daily', 'puzzle', 'intercept'];
+const THEME = { home: '#9fd8df', chars: '#143236', daily: '#9fd8df', puzzle: '#a8dde3', intercept: '#6b421f' };
 let current = 'home';
 function show(name) {
   if (current === 'puzzle' && name !== 'puzzle') puzzle.stop();
@@ -107,6 +113,7 @@ function show(name) {
   window.scrollTo(0, 0);
   if (name === 'home') renderHome();
   if (name === 'chars') renderChars();
+  if (name === 'daily') renderDaily();
 }
 document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { audio.ui(); show('home'); }));
 
@@ -119,6 +126,7 @@ function renderHome() {
   $('bestP').textContent = save.bestP;
   $('bestI').textContent = save.bestI;
   paintCoins();
+  paintDailyBadge();
 }
 $('heroChar').addEventListener('click', () => { const c = me(); say('hero', pick([c.lines.start, ...c.lines.clear, c.lines.combo, c.lines.hit]), pick(['happy', 'happy', 'shock'])); });
 function paintToggles() {
@@ -130,6 +138,96 @@ $('sfxBtn').addEventListener('click', () => { save.sfx = audio.toggleSfx(); pers
 $('goChars').addEventListener('click', () => { audio.ui(); viewing = save.sel; show('chars'); });
 $('goPuzzle').addEventListener('click', () => { audio.ui(); startPuzzle(); });
 $('goIntercept').addEventListener('click', () => { audio.ui(); startIntercept(); });
+$('goDaily').addEventListener('click', () => { audio.ui(); show('daily'); });
+
+// ---------- daily challenge ----------
+// run: what the current game counts as. A daily run is seeded by the Israeli date; only the day's first counts.
+let run = { daily: false };
+function paintDailyBadge() {
+  const d = today(), n = streakNow(readDay(), d);
+  $('dailyBadge').textContent = `#${dayNumber(d)}` + (n ? ` · רצף ${n}` : '');
+}
+let dailyShown = '';
+function renderDaily() {
+  const d = today(), day = readDay(), n = streakNow(day, d), counted = day.date === d, done = !claim(day, d);
+  dailyShown = d;
+  $('dNum').textContent = '#' + dayNumber(d);
+  $('dGame').textContent = GAMES[gameOf(d)].name;
+  $('dNote').textContent = counted ? 'הסיבוב של היום כבר נספר. אפשר לשחק שוב, בלי לשנות את התוצאה היומית.'
+    : done ? 'השעון של המכשיר מאחור, אז הסיבוב לא ייספר.' : 'אותו סבב לכולם היום. רק הסיבוב הראשון נספר.';
+  $('dScore').textContent = counted ? day.score.toLocaleString('en-US') : '—';
+  $('dStreak').textContent = n; $('dStreakTop').textContent = n;
+  $('dPlayLabel').textContent = done ? 'שוב, לא נספר' : 'לשחק';
+  $('dArt').innerHTML = svgChar(me(), done ? 'idle' : 'happy');
+  tickDaily();
+}
+function tickDaily() {
+  if (current === 'daily') {
+    if (today() !== dailyShown) renderDaily(); // midnight passed while the screen was open
+    else $('dCount').textContent = countdown(msToNext());
+  }
+  if (current === 'home') paintDailyBadge();
+}
+setInterval(tickDaily, 1000);
+function startDaily() {
+  const date = today(), game = gameOf(date), next = claim(readDay(), date);
+  const counted = !!next && writeDay(next); // storage full or blocked: the run is played but not counted
+  const r = { daily: true, date, game, n: dayNumber(date), label: shortDate(date), counted };
+  if (game === 'puzzle') startPuzzle(r); else startIntercept(r);
+}
+$('dPlay').addEventListener('click', () => { audio.ui(); startDaily(); });
+// The counted run's score is kept as it changes, so leaving mid-game still counts what was scored.
+function dailyScore(s) {
+  if (!run.daily || !run.counted) return;
+  const day = readDay();
+  if (day.date === run.date && day.score !== s) writeDay({ ...day, score: s });
+}
+// Play again: a daily run goes to the daily screen once its day is over, so it never claims the next day.
+function again(start) {
+  if (!run.daily) start();
+  else if (run.date === today()) startDaily();
+  else show('daily');
+}
+const runLabel = (short) => `${short ? 'יומי' : 'אתגר יומי'} #${run.n}${run.counted ? '' : ' · לא נספר'}`;
+function paintDailyTag(id) {
+  const el = $(id);
+  el.hidden = !run.daily;
+  if (run.daily) el.textContent = `אתגר יומי #${run.n} · ${run.counted ? 'נספר' : 'לא נספר'}`;
+  el.classList.toggle('off', run.daily && !run.counted);
+}
+
+// ---------- share ----------
+// The card is drawn when the game-over card shows; the button waits until the PNG is ready, so a tap
+// calls navigator.share straight away, inside the tap (iOS drops the share sheet after an await).
+const cards = {};
+const shareBtn = { puzzle: 'pShare', intercept: 'iShare' };
+function prepareCard(game, score, best, prevBest) {
+  const btn = $(shareBtn[game]);
+  const c = cards[game] = { info: { game, score, best, record: score > prevBest, char: me(),
+    daily: run.daily ? { n: run.n, label: run.label, counted: run.counted } : null }, blob: null, ready: false };
+  btn.disabled = true; btn.textContent = 'שתפו';
+  renderCard(c.info).catch((e) => { console.warn('share card', e); return null; }).then((blob) => {
+    if (cards[game] !== c) return; // a newer game over replaced this card
+    c.blob = blob; c.ready = true; btn.disabled = false;
+  });
+}
+function onShare(game) {
+  const c = cards[game], btn = $(shareBtn[game]);
+  if (!c || !c.ready || btn.disabled) return;
+  audio.ui(); btn.disabled = true;
+  shareCard(c.blob, c.info).then((how) => {
+    if (cards[game] !== c) return;
+    btn.disabled = false;
+    if (how === 'download' || how === 'failed') {
+      btn.textContent = how === 'download' ? 'נשמר' : 'לא הצליח';
+      setTimeout(() => { if (cards[game] === c) btn.textContent = 'שתפו'; }, 2000);
+    }
+  });
+}
+$('pShare').addEventListener('click', () => onShare('puzzle'));
+$('iShare').addEventListener('click', () => onShare('intercept'));
+// The best before this game started: a game only sets a new record by beating it, not by tying it.
+const runBest = { puzzle: 0, intercept: 0 };
 
 // ---------- characters ----------
 let viewing = save.sel;
@@ -206,7 +304,8 @@ function paintPower() {
 function status(st) {
   $('pStatus').textContent = puzzle.targeting ? 'בחר מקום על הלוח. נגיעה ביכולת מבטלת.'
     : st && st.mult > 0 ? `לייב: ניקוד כפול עוד ${many(st.mult, 'מהלך אחד', 'מהלכים')}`
-    : st && st.dbl > 0 ? `עסקה: עוד ${many(st.dbl, 'ניקוי כפול אחד', 'ניקויים כפולים')}` : '';
+    : st && st.dbl > 0 ? `עסקה: עוד ${many(st.dbl, 'ניקוי כפול אחד', 'ניקויים כפולים')}`
+    : run.daily ? runLabel() : '';
 }
 const NO_RESCUE = ['double', 'live'];
 function showPuzzleOver() {
@@ -218,6 +317,8 @@ function showPuzzleOver() {
   const r = $('pRescue');
   r.hidden = !(pCharge >= P_NEED && !NO_RESCUE.includes(c.ability.id));
   r.textContent = `להציל עם ״${c.ability.name}״`;
+  paintDailyTag('pDTag');
+  prepareCard('puzzle', st.score, save.bestP, runBest.puzzle);
   $('pOver').hidden = false;
   paintLocks();
 }
@@ -247,6 +348,7 @@ const puzzle = createPuzzle($('pCanvas'), {
     if (s !== lastScore) { const p = $('pScore').parentElement; p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop'); lastScore = s; }
     // the best score is saved as it is beaten, so leaving mid-game keeps it
     if (s > save.bestP) { save.bestP = s; persist(); $('pBestTop').textContent = s.toLocaleString('en-US'); }
+    dailyScore(s);
     status(st);
   },
   onOver: () => { audio.gameOver(); vibrate([60, 60, 120]); say('p', me().lines.over, 'sad', 3000); clearTimeout(overTimer); overTimer = setTimeout(showPuzzleOver, 800); },
@@ -286,7 +388,9 @@ function usePuzzlePower() {
 }
 $('pPower').addEventListener('click', usePuzzlePower);
 $('pRescue').addEventListener('click', () => { $('pOver').hidden = true; paintLocks(); usePuzzlePower(); });
-function startPuzzle() {
+function startPuzzle(r = { daily: false }) {
+  run = r;
+  runBest.puzzle = save.bestP;
   show('puzzle');
   clearTimeout(overTimer);
   $('pOver').hidden = true; $('pPause').hidden = true;
@@ -296,14 +400,14 @@ function startPuzzle() {
   $('pPowerName').textContent = c.ability.name;
   $('pBestTop').textContent = save.bestP.toLocaleString('en-US');
   pCharge = 2; hammerUsed = false; lastScore = 0; moveCoins = 0;
-  puzzle.start(); paintPower(); paintCoins(); paintLocks();
+  puzzle.start(run.daily ? { deal: (n) => rngFor(run.date, 'p' + n) } : {}); paintPower(); paintCoins(); paintLocks();
   setTimeout(() => say('p', c.lines.start, 'happy'), 250);
 }
 // a second finger lifting mid-drag must not bring the hint back over the held piece
 const restoreCoach = () => setTimeout(() => { if (!save.hintP && current === 'puzzle' && !puzzle.dragging) $('pCoach').hidden = false; });
 $('pCanvas').addEventListener('pointerup', restoreCoach);
 $('pCanvas').addEventListener('pointercancel', restoreCoach);
-$('pAgain').addEventListener('click', () => { audio.ui(); startPuzzle(); });
+$('pAgain').addEventListener('click', () => { audio.ui(); again(startPuzzle); });
 function pausePuzzle() {
   if (current !== 'puzzle' || !puzzle.state || puzzle.state.over || !$('pOver').hidden) return;
   puzzle.pause();
@@ -340,7 +444,7 @@ const inter = createIntercept($('iCanvas'), {
     else react($('iAvatar'), 'shock');
   },
   onWaveClear: (n) => { audio.waveClear(); say('i', pick(me().lines.clear), 'happy'); addCoins(2 + n); paintHp(inter.state.health); },
-  onScore: (s) => { $('iScore').textContent = s; if (s > save.bestI) { save.bestI = s; persist(); } },
+  onScore: (s) => { $('iScore').textContent = s; if (s > save.bestI) { save.bestI = s; persist(); } dailyScore(s); },
   onCoins: (n) => addCoins(n),
   onWeaponHit: () => { audio.boom(true); vibrate([30, 40, 60]); shakeStage('iStage'); },
   onOver: (score, wave) => {
@@ -352,6 +456,8 @@ const inter = createIntercept($('iCanvas'), {
     $('iWave').textContent = wave; $('iFinal').textContent = score; $('iBest').textContent = save.bestI;
     $('iOverArt').innerHTML = svgChar(c, 'sad');
     $('iOverLine').textContent = '״' + c.lines.over + '״';
+    paintDailyTag('iDTag');
+    prepareCard('intercept', score, save.bestI, runBest.intercept);
     paintLocks();
     setTimeout(() => { if (current === 'intercept') $('iOver').hidden = false; paintLocks(); }, 1000);
   },
@@ -372,8 +478,12 @@ function pauseIntercept() {
 }
 $('iPauseBtn').addEventListener('click', () => { audio.ui(); pauseIntercept(); });
 $('iResume').addEventListener('click', () => { audio.ui(); $('iPause').hidden = true; inter.resume(); paintLocks(); });
-function startIntercept() {
+function startIntercept(r = { daily: false }) {
+  run = r;
+  runBest.intercept = save.bestI;
   show('intercept');
+  $('iRunTag').hidden = !run.daily;
+  $('iRunTag').textContent = run.daily ? runLabel(true) : '';
   $('iOver').hidden = true; $('iPause').hidden = true;
   $('iCoach').hidden = save.hintI;
   const c = me(), w = weapon(c);
@@ -381,10 +491,10 @@ function startIntercept() {
   $('iWIcon').innerHTML = weaponSvg(c.weapon);
   $('iWName').textContent = w.name;
   iCharge = 0; paintIPower(); paintCoins(); paintHp(100);
-  inter.start(c.weapon);
+  inter.start(c.weapon, run.daily ? { rngFor: (stage) => rngFor(run.date, 'i' + stage) } : {});
   paintLocks();
 }
-$('iAgain').addEventListener('click', () => { audio.ui(); startIntercept(); });
+$('iAgain').addEventListener('click', () => { audio.ui(); again(startIntercept); });
 // Leaving the app: the puzzle just freezes; the interception game waits behind the pause card
 // so the player is never dropped back into falling rockets.
 function onHidden(h) {
@@ -407,5 +517,5 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) onHidden(false); }
 paintToggles();
 show('home');
 setTimeout(() => say('hero', me().lines.start, 'happy', 2600), 500);
-window.__mamad = { puzzle, inter, save };
+window.__mamad = { puzzle, inter, save, readDay, cards, get run() { return run; } };
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

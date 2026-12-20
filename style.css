@@ -26,7 +26,7 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
 /* ---------- full-bleed backgrounds, one per screen ---------- */
 .bg, .bg > div { position: fixed; inset: 0; pointer-events: none; }
 .bg > div { display: none; }
-body[data-screen="home"] .bg-home, body[data-screen="puzzle"] .bg-puzzle,
+body[data-screen="home"] .bg-home, body[data-screen="daily"] .bg-home, body[data-screen="puzzle"] .bg-puzzle,
 body[data-screen="chars"] .bg-chars, body[data-screen="intercept"] .bg-intercept { display: block; }
 .bg-home { background: linear-gradient(#90d5df, #a9e0e2 60%); }
 .bg-home .clouds { position: absolute; inset: 0;
@@ -109,6 +109,7 @@ body[data-screen="chars"] .bg-chars, body[data-screen="intercept"] .bg-intercept
 .btn-red { background: linear-gradient(#f0604c, var(--red)); }
 .btn-teal { background: linear-gradient(#2d7a80, #1f5a5f); justify-content: center; }
 .btn-green { background: linear-gradient(#93dd60, #5fb53a); }
+.btn-gold { background: linear-gradient(#ffd75e, #e9b21f); }
 .btn-ghost { background: var(--cream); color: var(--ol); }
 .btn-ghost b, .btn.btn-ghost { -webkit-text-stroke: 0; }
 .btn.small { justify-content: center; padding: 8px 16px; font-family: var(--display); font-weight: 700; font-size: 1.2rem; -webkit-text-stroke: 4px var(--ol); paint-order: stroke fill; }
@@ -212,6 +213,33 @@ canvas { display: block; flex: none; touch-action: none; -webkit-user-select: no
 .over-line { color: var(--ol) !important; font-weight: 800 !important; }
 .over-art { width: 86px; aspect-ratio: 200/256; }
 .over .btn { width: 100%; }
+.over-row { display: flex; gap: 8px; width: 100%; }
+.over-row .btn { flex: 1; min-width: 0; padding-inline: 8px; }
+.daily-tag.off { background: #7a6a5a; }
+.daily-tag { font-size: .8rem; font-weight: 800 !important; color: #fff !important; background: #1f5a5f; border: 2px solid var(--ol); border-radius: 999px; padding: 1px 10px; }
+.iscore .dtag { font-weight: 800; color: #fff; background: #1f5a5f; border-radius: 999px; padding: 0 8px; margin-inline-start: -6px; }
+
+/* ---------- daily challenge ---------- */
+#daily { gap: 8px; }
+#daily .screen-title bdi { color: var(--gold); }
+.flame { width: 16px; height: 20px; flex: none; display: inline-block;
+  background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 26'%3E%3Cpath d='M10 2 C13 8 18 10 18 16 A8 8 0 0 1 2 16 C2 12 5 10 6 6 C8 9 9 10 9 12 C11 9 11 6 10 2 Z' fill='%23f0913a' stroke='%231d1a1e' stroke-width='2.4' stroke-linejoin='round'/%3E%3Cpath d='M10 13 C12 15 13 17 12 20 A3 3 0 0 1 7 19 C7 17 9 15 10 13 Z' fill='%23ffd23f'/%3E%3C/svg%3E"); }
+.daily-hero { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-end; }
+.daily-art { height: 100%; max-height: 330px; min-height: 60px; aspect-ratio: 200/256; }
+.daily-art svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.daily-card { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px 14px; text-align: center;
+  background: var(--cream); border: 3px solid var(--ol); border-radius: 18px; box-shadow: 0 6px 0 var(--ol); }
+.daily-card p { margin: 0; }
+.daily-game { font-weight: 800; font-size: 1rem; }
+.daily-game b { margin-inline-start: 6px; font-family: var(--display); font-weight: 700; font-size: 1.45rem; color: #fff; -webkit-text-stroke: 5px var(--ol); paint-order: stroke fill; }
+.daily-note { color: var(--muted); font-weight: 600; font-size: .85rem; line-height: 1.3; }
+.daily-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.daily-stats > div { display: flex; flex-direction: column; align-items: center; background: #1f5a5f; color: #fff; border: 2.5px solid var(--ol); border-radius: 12px; padding: 4px 6px 6px; }
+.daily-stats small { font-size: .72rem; font-weight: 800; color: var(--gold); }
+.daily-stats b { font-family: var(--display); font-weight: 700; font-size: 1.7rem; line-height: 1.1; font-variant-numeric: tabular-nums; -webkit-text-stroke: 5px var(--ol); paint-order: stroke fill; }
+.daily-next { font-weight: 700; font-size: .85rem; color: var(--muted); }
+.daily-next b { color: var(--ol); font-family: var(--display); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.daily-card .btn { justify-content: center; }
 
 /* ---------- interception ---------- */
 .ihud { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; }
@@ -312,4 +340,17 @@ canvas { display: block; flex: none; touch-action: none; -webkit-user-select: no
   .score-pill { font-size: 1.6rem; }
   .detail-art { width: 84px; }
   .logo small { margin-top: 4px; }
+  .daily-card { gap: 6px; padding: 10px 12px 12px; }
+  .daily-stats b { font-size: 1.45rem; }
+}
+/* Very short screens (320x568): four menu buttons still leave room for the character. */
+@media (max-height: 600px) {
+  .logo-word { font-size: 3rem; }
+  .logo small { font-size: .8rem; }
+  .menu { gap: 7px; }
+  .btn { padding: 6px 14px; }
+  .btn b { font-size: 1.25rem; }
+  .hero { padding-top: 40px; }
+  #daily .screen-title { font-size: 1.5rem; }
+  .daily-note { font-size: .78rem; }
 }
