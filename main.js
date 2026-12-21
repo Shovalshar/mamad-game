@@ -42,32 +42,6 @@ function loadSave() {
   return s;
 }
 const save = loadSave();
-// Progress carried over from another copy of the game (the old tailnet link, or Safari vs the home-screen
-// app, which keep separate storage on iOS): #import=<base64url JSON>. It is merged, never overwritten:
-// the higher coins and records win and characters are only added, so opening the same link twice changes
-// nothing and nobody's link can take progress away.
-const CAP = 1e7;
-function importFromHash() {
-  const m = /^#import=([A-Za-z0-9_-]{1,4000})$/.exec(location.hash);
-  if (!m) return null;
-  history.replaceState(null, '', location.pathname + location.search);
-  let d;
-  try { d = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch { return null; }
-  if (!d || typeof d !== 'object') return null;
-  const before = { coins: save.coins, owned: save.owned.length };
-  save.coins = Math.max(save.coins, Math.min(count(d.coins), CAP));
-  save.bestP = Math.max(save.bestP, Math.min(count(d.bestP), CAP));
-  save.bestI = Math.max(save.bestI, Math.min(count(d.bestI), CAP));
-  save.hintP = save.hintP || d.hintP === true;
-  save.hintI = save.hintI || d.hintI === true;
-  (Array.isArray(d.owned) ? d.owned.slice(0, 50) : []).forEach((id) => {
-    const to = typeof id !== 'string' ? null : IDS.has(id) ? id : Object.hasOwn(LEGACY, id) ? LEGACY[id] : null;
-    if (to && !save.owned.includes(to)) save.owned.push(to);
-  });
-  if (typeof d.sel === 'string' && save.owned.includes(d.sel)) save.sel = d.sel;
-  return { coins: save.coins - before.coins, owned: save.owned.length - before.owned };
-}
-const imported = importFromHash();
 // The daily record lives in its own key and is read fresh each time, never kept in `save`: another tab
 // or an old copy of the page can then never write back a stale day.
 const readDay = () => parseDay(store.get('day', null));
@@ -542,9 +516,7 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) onHidden(false); }
 // ---------- boot ----------
 paintToggles();
 show('home');
-setTimeout(() => say('hero', imported
-  ? `ההתקדמות הועברה! יש לך ${many(save.coins, 'מטבע אחד', 'מטבעות')} ו־${many(save.owned.length, 'דמות אחת', 'דמויות')}.`
-  : me().lines.start, 'happy', imported ? 4200 : 2600), 500);
+setTimeout(() => say('hero', me().lines.start, 'happy', 2600), 500);
 // Ask the browser not to clear the save under storage pressure. Only for the installed app: Firefox
 // would otherwise show a permission prompt to someone who just opened a link.
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) navigator.storage?.persist?.().catch(() => {});
