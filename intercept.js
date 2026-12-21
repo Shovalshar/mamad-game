@@ -227,14 +227,26 @@ export function createIntercept(cv, hooks) {
     aimAt(m, tx, speed);
     st.missiles.push(m);
   }
+  // The rockets fan out to spread targets and shrug off every shot and blast already in the sky when it split,
+  // and for a moment any blast at all (weapons aside): a shot meant for the whole missile, or the blast of the first
+  // rocket brought down, must not take out the lot.
   function splitCluster(m) {
-    const r = streamFor(m.seed);
-    for (let i = 0, n = st.wave >= 4 ? 4 : 3; i < n; i++) launch({ kind: 'rocket', tx: r(), v: r(), t: r() * 6 }, m.x, m.y, true);
+    const r = streamFor(m.seed), n = st.wave >= 4 ? 4 : 3;
+    for (let i = 0; i < n; i++) {
+      launch({ kind: 'rocket', tx: (i + 0.15 + r() * 0.7) / n, v: r(), t: r() * 6 }, m.x, m.y, true);
+      const sub = st.missiles[st.missiles.length - 1];
+      sub.immune = 0.3; sub.before = seq;
+      sub.x += sub.vx * 0.12; sub.y += sub.vy * 0.12; // the pieces leave the split point already apart
+    }
+    st.smoke.push({ x: m.x, y: m.y, r: 14 * k, t: 0, life: 0.7, c: '255,255,255' });
   }
 
-  function boomAt(x, y, r, chain, byWeapon, spent) {
+  // Every shot and blast gets the next number when it is made (a shot's blast keeps the shot's), so a cluster's
+  // rockets can tell what was already on its way when they split.
+  let seq = 0;
+  function boomAt(x, y, r, chain, byWeapon, spent, n = ++seq) {
     const puffs = Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI * 2 + Math.random(); return [Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.45 + Math.random() * 0.25]; });
-    st.blasts.push({ x, y, r: 0, max: r, t: 0, chain, puffs, byWeapon, spent });
+    st.blasts.push({ x, y, r: 0, max: r, t: 0, chain, puffs, byWeapon, spent, n });
   }
   // What the weapon brings down (directly or through its blasts) scores but does not charge the next
   // weapon: otherwise a sweep refills its own meter and the sky never fills again. A kill's blast takes
@@ -282,7 +294,7 @@ export function createIntercept(cv, hooks) {
   function fireAt(x, y, free) {
     if (!free && (st.cool > 0 || st.shots.length >= 4)) return false;
     if (!free) st.cool = 0.22;
-    st.shots.push({ x: turret.x, y: turret.y - turret.r, tx: x, ty: y, trail: [], free });
+    st.shots.push({ x: turret.x, y: turret.y - turret.r, tx: x, ty: y, trail: [], free, n: ++seq });
     st.aim = Math.atan2(y - (turret.y - turret.r), x - turret.x);
     hooks.onShot?.();
     return true;
@@ -341,6 +353,7 @@ export function createIntercept(cv, hooks) {
     const shieldR = turret.r * 4.2;
     for (const m of st.missiles) {
       m.t += mdt;
+      if (m.immune > 0) m.immune -= mdt;
       m.x += m.vx * mdt; m.y += m.vy * mdt;
       if (m.kind === 'drone' && !m.dive) {
         m.y += Math.sin(m.t * 3) * 10 * k * mdt;
@@ -366,7 +379,7 @@ export function createIntercept(cv, hooks) {
       const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), step = 760 * k * dt;
       s.a = Math.atan2(dy, dx);
       if (st.smoke.length < 160) st.smoke.push({ x: s.x, y: s.y, r: 2.5 * k, t: 0, life: 0.7, c: '250,250,250' });
-      if (d <= step) { s.dead = true; boomAt(s.tx, s.ty, 44 * k, false, s.free); hooks.onBlast?.(); }
+      if (d <= step) { s.dead = true; boomAt(s.tx, s.ty, 44 * k, false, s.free, false, s.n); hooks.onBlast?.(); }
       else { s.x += (dx / d) * step; s.y += (dy / d) * step; }
     }
     if (st.special) {
@@ -385,7 +398,7 @@ export function createIntercept(cv, hooks) {
       const grow = Math.min(1, b.t / 0.16);
       b.r = b.max * (b.t < 0.45 ? 1 - Math.pow(1 - grow, 3) : Math.max(0, 1 - (b.t - 0.45) / 0.3));
       if (b.t > 0.75) b.dead = true;
-      if (b.t < 0.5 && !b.spent) for (const m of st.missiles) if (!m.dead && Math.hypot(m.x - b.x, m.y - b.y) < b.r + 5 * k) kill(m, b.byWeapon, b.chain);
+      if (b.t < 0.5 && !b.spent) for (const m of st.missiles) if (!m.dead && (b.byWeapon || !(m.immune > 0 || b.n <= m.before)) && Math.hypot(m.x - b.x, m.y - b.y) < b.r + 5 * k) kill(m, b.byWeapon, b.chain);
     }
     for (const p of st.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 380 * k * dt; }
     for (const s of st.smoke) { s.t += dt; s.r += 6 * k * dt; s.y -= 4 * k * dt; }
