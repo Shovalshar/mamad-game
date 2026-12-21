@@ -392,3 +392,4 @@ canvas { display: block; flex: none; touch-action: none; -webkit-user-select: no
   #daily .screen-title { font-size: 1.5rem; }
   .daily-note { font-size: .78rem; }
 }
+.camp-card bdi { white-space: nowrap; }

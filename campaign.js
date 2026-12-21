@@ -2,13 +2,16 @@
 // Each night is one run; the next morning a dilemma moves the building's trust and shapes the next night.
 // Trust at zero ends it early. Pure state and content: main.js draws it and starts the runs.
 
+// Targets from simulated players (no abilities): an average puzzle player passes night 1 about 85% of the
+// time, night 3 about 70%, night 5 about 60%; the missile night is the hard one, about half.
+// Interception scores grow fast with the stage, so its targets are much higher than the puzzle's.
 export const NIGHTS = [
-  { game: 'puzzle', name: 'הלילה הראשון', target: 500 },
-  { game: 'intercept', name: 'צבע אדום בשלוש בלילה', target: 350 },
-  { game: 'puzzle', name: 'לילה של שכנים', target: 700 },
-  // The night of the missiles from Iran: harder (starts at stage 2) and worth double.
-  { game: 'intercept', name: 'ליל הטילים מאיראן', target: 1000, mult: 2, wave: 2, iran: true },
-  { game: 'puzzle', name: 'הלילה האחרון', target: 900 },
+  { game: 'puzzle', name: 'הלילה הראשון', target: 150 },
+  { game: 'intercept', name: 'צבע אדום בשלוש בלילה', target: 500 },
+  { game: 'puzzle', name: 'לילה של שכנים', target: 200 },
+  // The missile night (Iran): starts at stage 2 and worth double.
+  { game: 'intercept', name: 'ליל הטילים', target: 3000, mult: 2, wave: 2, iran: true },
+  { game: 'puzzle', name: 'הלילה האחרון', target: 250 },
 ];
 export const START_TRUST = 50;
 export const WIN = 10, MISS = -15; // trust after a night that beat or missed its target
@@ -38,9 +41,9 @@ export const DILEMMAS = [
   { id: 'photo', who: 'pm', text: 'ראש הממשלה מבקש להצטלם בממ״ד שלכם לנאום.',
     a: { label: 'להכניס', trust: -20, coins: 50, note: 'הייתם בחדשות. גם הבלגן שלכם.' },
     b: { label: 'אין מקום', trust: 10, note: 'יצאתם גיבורים בקבוצה.' } },
-  { id: 'live', who: 'anchor', text: 'מיקי מהמהדורה רוצה לשדר לייב מהחלון שלך בזמן אזעקה.',
-    a: { label: 'לאשר', trust: -5, coins: 30, mod: 'crowded', note: 'צוות צילום בממ״ד. והכבלים שלהם.' },
-    b: { label: 'לסרב', trust: 5, note: 'מיקי מצא חלון אחר. השכן מקומה 2 כבר סלב.' } },
+  { id: 'live', who: 'anchor', text: 'מיקי מהמהדורה צריך ״אזרח מבוהל״ לכתבה. מצלמים בממ״ד שלך, משלמים 30 מטבעות.',
+    a: { label: 'להיבהל למצלמה', trust: -10, coins: 30, mod: 'crowded', note: 'יצאת מצוין. גם הבכי של השכנה ברקע.' },
+    b: { label: 'לסרב', trust: 5, note: 'מיקי לקח את השכן מקומה 2. הוא נבהל יותר טוב.' } },
   { id: 'rules', who: 'dovra', text: 'מיכל הדוברת: ״אין שינוי בהנחיות״. השכנים שואלים אותך מה ההנחיות.',
     a: { label: 'להמציא בביטחון', trust: 15, mod: 'crowded', note: 'כולם נשארו בממ״ד עד הבוקר. ליתר ביטחון.' },
     b: { label: 'להפנות לפיקוד העורף', trust: -5, mod: 'charged', note: 'משעמם, נכון, ועובד.' } },
@@ -53,9 +56,12 @@ export const DILEMMAS = [
   { id: 'sofa', who: 'stoner', text: 'אורי מהספה לא יורד לממ״ד. ״אם זה בשבילי, זה ימצא אותי גם שם.״',
     a: { label: 'לגרור אותו', trust: 10, mod: 'crowded', note: 'הוא הביא את הספה.' },
     b: { label: 'לוותר עליו', trust: -10, note: 'סבתא רחל לא סולחת.' } },
-  { id: 'party', who: 'dress', text: 'שירן רוצה לעשות בממ״ד מסיבת יום הולדת. עם DJ.',
-    a: { label: 'לאשר', trust: 15, mod: 'crowded', note: 'הבס הרעיד יותר מהיירוטים.' },
-    b: { label: 'לא עכשיו', trust: -10, mod: 'charged', note: 'שירן העלתה סטורי. עליך.' } },
+  { id: 'party', who: 'dress', text: 'שירן רוצה לצלם בממ״ד שלך סטורי ״ככה אני מתמודדת עם המצב״. עם קוד הנחה.',
+    a: { label: 'לאשר', trust: 10, mod: 'crowded', note: '40 אלף צפיות. אף אחד לא שאל מה שלומך.' },
+    b: { label: 'לא עכשיו', trust: -10, mod: 'charged', note: 'שירן מצאה ממ״ד עם תאורה יותר טובה. וסטורי עליך.' } },
+  { id: 'victory', who: 'pm', text: 'ראש הממשלה הכריז על ״ניצחון מוחלט״. השכנים שואלים אם אפשר לצאת מהממ״ד.',
+    a: { label: 'לצאת לחגוג', trust: 10, mod: 'crowded', note: 'חגגתם שבע דקות. אחר כך כולם נדחסו לממ״ד שלך.' },
+    b: { label: 'להישאר בפנים', trust: -5, mod: 'charged', note: 'קראו לך תבוסתן בקבוצה. לפחות נחת.' } },
   { id: 'cable', who: 'rat', text: 'העכברוש מהמקלט כרסם את כבל החשמל. צריך חשמלאי.',
     a: { label: 'להזמין חשמלאי', trust: 10, coins: -30, note: 'יש אור. החשבונית בקבוצה.' },
     b: { label: 'מאריך מהשכן', trust: -15, note: 'השכן גילה.' } },
