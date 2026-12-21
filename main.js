@@ -5,7 +5,7 @@ import { createIntercept } from './intercept.js';
 import { SKYLINE, HOUSE, EARTH_TILE, WEAPONS, weaponSvg } from './art.js';
 import { today, dayNumber, gameOf, shortDate, msToNext, countdown, rngFor, streakNow, claim, parseDay } from './daily.js';
 import { GAMES, renderCard, shareCard } from './share.js';
-import { NIGHTS, MODS, parse as parseCamp, fresh as freshCamp, endNight, choose, dilemmaById, pickedOption, title as campTitle } from './campaign.js';
+import { NIGHTS, MODS, WIN, MISS, reward, parse as parseCamp, fresh as freshCamp, endNight, choose, dilemmaById, pickedOption, title as campTitle } from './campaign.js';
 
 const $ = (id) => document.getElementById(id);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -48,12 +48,22 @@ const save = loadSave();
 // or an old copy of the page can then never write back a stale day.
 const readDay = () => parseDay(store.get('day', null));
 const writeDay = (d) => store.set('day', d);
-const persist = () => Object.entries(save).forEach(([k, v]) => store.set(k, v));
+// Only fields that changed here are written, so a tab that hasn't heard of another tab's change yet
+// (the storage event comes later) never writes back its stale copy of the rest.
+const written = {};
+const persist = () => Object.entries(save).forEach(([k, v]) => {
+  const j = JSON.stringify(v);
+  if (written[k] !== j && store.set(k, v)) written[k] = j;
+});
 // Another tab changed the save: take its values, so a stale copy here never writes over them.
 window.addEventListener('storage', (e) => {
   if (!e.key || !e.key.startsWith('mamad2-') || !Object.hasOwn(save, e.key.slice(7))) return;
+  const sel = save.sel;
   Object.assign(save, loadSave());
+  Object.entries(save).forEach(([k, v]) => { written[k] = JSON.stringify(v); });
   paintCoins();
+  // the character changed in another tab: an ability shown here belongs to the old one
+  if (save.sel !== sel && (puzzle.targeting || puzzle.previewing)) cancelPower();
 }, { passive: true });
 const me = () => byId(save.sel);
 persist(); // writes back the migrated save once, so old ids are never refunded twice
@@ -84,7 +94,7 @@ function paintCoins(bump) {
 }
 function addCoins(n) {
   if (!n) return;
-  save.coins = Math.max(0, save.coins + n); persist(); paintCoins(true); if (n > 0) audio.coin();
+  save.coins = Math.max(0, count(store.get('coins', save.coins)) + n); persist(); paintCoins(true); if (n > 0) audio.coin();
 }
 const timers = {};
 const REACT = { happy: 'react-happy', shock: 'react-hit', sad: 'react-over', ability: 'react-ability' };
@@ -201,14 +211,19 @@ function again(start) {
   else show('daily');
 }
 const nightLabel = () => `לילה ${run.night + 1} מתוך ${NIGHTS.length}` + (NIGHTS[run.night].mult ? ` · ניקוד כפול` : '');
-const runLabel = (short) => run.camp ? (short ? `לילה ${run.night + 1}/${NIGHTS.length}` + (NIGHTS[run.night].mult ? ' · x2' : '') : nightLabel())
+// The night's target in the score the player sees (a double night needs half).
+const campNeed = () => Math.ceil(NIGHTS[run.night].target / (NIGHTS[run.night].mult || 1));
+const campLeft = () => Math.max(0, campNeed() - (run.score || 0));
+const campGoal = () => (campLeft() ? `עוד ${campLeft().toLocaleString('en-US')} ליעד` : 'עברתם את היעד ✓');
+const runLabel = (short) => run.camp ? `לילה ${run.night + 1}/${NIGHTS.length} · ${campGoal()}`
   : `${short ? 'יומי' : 'אתגר יומי'} #${run.n}${run.counted ? '' : ' · לא נספר'}`;
 // The game-over card in a campaign night: the night's tag, "to the morning" instead of another round, no share.
 function paintDailyTag(id) {
   const el = $(id), game = id[0] === 'p' ? 'p' : 'i';
   el.hidden = !run.daily && !run.camp;
   if (run.daily) el.textContent = `אתגר יומי #${run.n} · ${run.counted ? 'נספר' : 'לא נספר'}`;
-  if (run.camp) el.textContent = nightLabel();
+  if (run.camp) el.textContent = nightLabel() + ' · ' + (campLeft() ? `חסרו ${campLeft().toLocaleString('en-US')} ליעד` : 'עברתם את היעד ✓');
+  el.classList.toggle('hit', !!run.camp && !campLeft());
   el.classList.toggle('off', run.daily && !run.counted);
   $(game + 'Again').textContent = run.camp ? 'לבוקר' : game === 'p' ? 'עוד סיבוב' : 'עוד סבב';
   $(game + 'Share').hidden = !!run.camp;
@@ -259,6 +274,15 @@ const ALIVE_MS = 45000;
 const mine = (c) => c && c.stage === 'playing' && c.tab === TAB && c.night === run.night;
 function campScore(s) {
   if (!run.camp) return;
+  const was = campLeft();
+  run.score = s;
+  if (was && !campLeft()) {
+    audio.waveClear(); vibrate([20, 30, 20]);
+    if (current === 'puzzle') toast('עברתם את היעד!', 'כל נקודה מעכשיו היא בונוס', 'clean');
+    else say('i', 'עברנו את היעד! עכשיו רק ניקוד', 'happy');
+  }
+  if (current === 'intercept') $('iRunTag').textContent = runLabel(true);
+  $('iRunTag').classList.toggle('hit', !campLeft());
   const c = readCamp();
   if (mine(c)) writeCamp({ ...c, live: s, at: Date.now() });
 }
@@ -280,6 +304,23 @@ function paintCampBadge() {
 const signed = (n) => ltr((n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n));
 const trustBar = (t) => `<div class="trust" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${t}" aria-label="אמון הבניין">
   <small>אמון הבניין</small><span class="trust-bar"><i class="${t <= 25 ? 'low' : t >= 70 ? 'high' : ''}"></i></span><b>${t}</b></div>`;
+const ICON = {
+  puzzle: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h8v5H3zM13 6h8v5h-8zM3 13h5v5H3zM10 13h11v5H10z"/></svg>',
+  intercept: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c3 3 4 7 4 11l3 3v3l-4-2h-6l-4 2v-3l3-3c0-4 1-8 4-11z"/></svg>',
+};
+const fmt = (n) => ltr(n.toLocaleString('en-US'));
+// The five nights in a row: done (beat or missed, with the points), tonight, and the ones ahead with their target.
+// just: the night that just ended, which pops in.
+function campPath(c, just = -1) {
+  const nodes = NIGHTS.map((n, i) => {
+    const done = c && i < c.scores.length, now = c && !done && i === c.night && c.stage !== 'over';
+    const hit = done && c.hits[i];
+    const cls = ['node', n.game, n.iran ? 'iran' : '', done ? (hit ? 'hit' : 'miss') : now ? 'now' : '', i === just ? 'just' : ''].join(' ');
+    const label = done ? (hit ? '✓' : '✗') + ' ' + fmt(c.scores[i]) : fmt(n.target);
+    return `<li class="${cls}"><span class="dot">${ICON[n.game]}</span><small>${label}</small></li>`;
+  });
+  return `<ol class="camp-path" aria-label="5 הלילות">${nodes.join('')}</ol>`;
+}
 function renderCamp() {
   paintCoins();
   drawCamp();
@@ -307,11 +348,17 @@ function drawCamp() {
     c = endNight(c, Number.isSafeInteger(c.live) && c.live >= 0 ? c.live : 0);
     delete c.tab; delete c.at;
     if (!writeCamp(c)) { campFail(); return; }
+    if (c.last.coins) { addCoins(c.last.coins); paintCoins(); }
   }
   if (!c) {
     art.innerHTML = svgChar(me(), 'happy');
-    body.innerHTML = `<p class="camp-lead">5 לילות. שני משחקים. בניין אחד שמסתכל עליך.</p>
-      <p class="camp-note">כל לילה הוא סבב בפאזל או בכיפת ממ״ד. בבוקר מגיעה דילמה מהשכנים, וכל בחירה משנה את אמון הבניין ואת הלילה הבא. אמון באפס? הודחת מוועד הבית.</p>
+    body.innerHTML = `<p class="camp-lead">שרדו 5 לילות בלי שהבניין יעיף אתכם מוועד הבית</p>` + campPath(null) +
+      `<ul class="camp-rules">
+        <li><b>כל לילה:</b> סבב אחד ויעד נקודות (המספר מתחת לכל לילה)</li>
+        <li><b>עברתם את היעד:</b> אמון ${signed(WIN)} ומטבעות. <b>לא עברתם:</b> אמון ${signed(MISS)}</li>
+        <li><b>בבוקר:</b> דילמה מהשכנים. הבחירה משנה את האמון ואת הלילה הבא</li>
+        <li><b>אמון 0:</b> הודחתם. <b>שרדתם 5 לילות:</b> תואר לפי האמון</li>
+      </ul>
       <button class="btn btn-green" id="cGo" type="button"><b>להתחיל</b></button>`;
     $('cGo').addEventListener('click', newCamp);
     return;
@@ -319,10 +366,13 @@ function drawCamp() {
   if (c.stage === 'ready') {
     const n = NIGHTS[c.night], p = pickedOption(c.picked);
     art.innerHTML = svgChar(me(), n.iran ? 'shock' : 'idle');
+    const why = p ? `״${p.label}״` : '';
     body.innerHTML = (p ? `<p class="camp-result">״${p.note}״<small>אמון ${signed(c.picked.delta ?? p.trust)}${p.coins ? ` · מטבעות ${signed(p.coins)}` : ''}</small></p>` : '') +
-      `<p class="camp-night${n.iran ? ' iran' : ''}"><small>לילה ${c.night + 1} מתוך ${NIGHTS.length}</small><b>${n.name}</b></p>
-      <p class="camp-note">${GAMES[n.game].name} · היעד ${ltr(n.target.toLocaleString('en-US'))} נקודות${n.mult ? ' · הניקוד כפול' : ''}${n.wave ? ' · מתחילים בשלב ' + n.wave : ''}</p>` +
-      (c.mod ? `<p class="camp-mod ${MODS[c.mod].good ? 'good' : 'bad'}">${MODS[c.mod].name}</p>` : '') +
+      campPath(c) +
+      `<p class="camp-night${n.iran ? ' iran' : ''}"><small>לילה ${c.night + 1} מתוך ${NIGHTS.length} · ${GAMES[n.game].name}</small><b>${n.name}</b></p>
+      <p class="camp-goal">היעד: ${fmt(n.target)} נקודות${n.mult ? ' · כל נקודה שווה כפול' : ''}${n.wave ? ' · מתחילים בשלב ' + n.wave : ''}</p>
+      <p class="camp-note">עוברים: אמון ${signed(WIN)} ו־${fmt(reward(c.night))} מטבעות · לא עוברים: אמון ${signed(MISS)}${c.trust + MISS <= 0 ? ' <b class="warn">והדחה</b>' : ''}</p>` +
+      (c.mod ? `<p class="camp-mod ${MODS[c.mod].good ? 'good' : 'bad'}">${why ? `בגלל ${why}: ` : ''}${MODS[c.mod].what[n.game]}</p>` : '') +
       trustBar(c.trust) +
       `<button class="btn btn-red" id="cGo" type="button"><b>לצאת ללילה</b><small>${ltr(c.total.toLocaleString('en-US'))}</small></button>
       <button class="btn btn-ghost small" id="cNew" type="button">להתחיל מחדש</button>`;
@@ -331,14 +381,16 @@ function drawCamp() {
     return;
   }
   const l = c.last, ln = NIGHTS[l.night];
-  const result = `<p class="camp-result ${l.hit ? 'good' : 'bad'}"><b>${l.hit ? 'הבניין מרוצה' : 'השכנים מתלוננים בקבוצה'}</b>
-    <small>${ln.name}: ${ltr(l.pts.toLocaleString('en-US'))}${ln.mult ? ` (${ltr('x' + ln.mult)})` : ''} מתוך יעד ${ltr(ln.target.toLocaleString('en-US'))} · אמון ${signed(l.delta)}</small></p>`;
+  const result = `<p class="camp-result ${l.hit ? 'good' : 'bad'}"><b>${l.hit ? 'עברתם את היעד. הבניין מרוצה' : 'לא עברתם את היעד. השכנים מתלוננים בקבוצה'}</b>
+    <small>${ln.name}: ${fmt(l.pts)}${ln.mult ? ` (${ltr('x' + ln.mult)})` : ''} מתוך ${fmt(l.target)} · אמון ${signed(l.delta)}${l.coins ? ` · מטבעות ${signed(l.coins)}` : ''}</small></p>` + campPath(c, l.night);
   if (c.stage === 'morning') {
     const d = dilemmaById(c.dilemma), who = byId(d.who);
     art.innerHTML = svgChar(who, 'shock');
-    body.innerHTML = result + `<p class="camp-who">${who.name}</p><p class="camp-dilemma">${d.text}</p>` + trustBar(c.trust) +
+    const nn = NIGHTS[c.night + 1];
+    body.innerHTML = result + `<p class="camp-who">בוקר. ${who.name}:</p><p class="camp-dilemma">${d.text}</p>` + trustBar(c.trust) +
       `<div class="camp-choices"><button class="btn btn-orange small" id="cA" type="button">${d.a.label}</button>
-      <button class="btn btn-teal small" id="cB" type="button">${d.b.label}</button></div>`;
+      <button class="btn btn-teal small" id="cB" type="button">${d.b.label}</button></div>
+      <p class="camp-note">הלילה הבא: ${nn.name} · ${GAMES[nn.game].name}</p>`;
     const short = (o) => o.coins < 0 && save.coins < -o.coins;
     [['cA', d.a], ['cB', d.b]].forEach(([id, o]) => {
       if (short(o)) { $(id).disabled = true; $(id).insertAdjacentHTML('beforeend', `<small>חסרים מטבעות</small>`); }
@@ -363,6 +415,7 @@ function drawCamp() {
   art.innerHTML = svgChar(me(), won ? 'happy' : 'sad');
   const p = pickedOption(c.picked); // fired by a morning choice, not by the night itself
   body.innerHTML = (p ? `<p class="camp-result bad">״${p.note}״<small>אמון ${signed(c.picked.delta ?? p.trust)}</small></p>` : result) +
+    (p ? campPath(c) : '') +
     `<p class="camp-night ${won ? '' : 'iran'}"><small>${won ? 'סוף הקמפיין' : 'הודחת'}</small><b>${t}</b></p>` + trustBar(c.trust) +
     `<p class="camp-note">ניקוד כולל ${ltr(c.total.toLocaleString('en-US'))}${record ? ' · שיא חדש!' : ` · שיא ${ltr(Math.max(best, c.total).toLocaleString('en-US'))}`}</p>
     <div class="over-row"><button class="btn btn-teal small" id="cShare" type="button" disabled>שתפו</button>
@@ -457,13 +510,14 @@ function shakeStage(id) { const el = $(id); el.classList.remove('shake'); void e
 function paintPower() {
   const b = $('pPower');
   $('pMeter').style.width = (pCharge / P_NEED) * 100 + '%';
-  b.classList.toggle('ready', pCharge >= P_NEED && !puzzle.targeting);
-  b.classList.toggle('armed', puzzle.targeting);
+  b.classList.toggle('ready', pCharge >= P_NEED && !puzzle.targeting && !puzzle.previewing);
+  b.classList.toggle('armed', puzzle.targeting || !!puzzle.previewing);
 }
 function status(st) {
-  $('pStatus').textContent = puzzle.targeting ? 'בחר מקום על הלוח. נגיעה ביכולת מבטלת.'
-    : st && st.mult > 0 ? `לייב: ניקוד כפול עוד ${many(st.mult, 'מהלך אחד', 'מהלכים')}`
-    : st && st.dbl > 0 ? `עסקה: עוד ${many(st.dbl, 'ניקוי כפול אחד', 'ניקויים כפולים')}`
+  $('pStatus').textContent = puzzle.targeting ? 'גררו אצבע על הלוח, שחררו כדי להפעיל'
+    : puzzle.previewing ? 'באדום: מה שיקרה. להפעיל?'
+    : st && st.mult > 0 ? `לייב: ניקוד כפול עוד ${many(st.mult, 'מהלך אחד', 'מהלכים')}` + (run.camp ? ` · ${campGoal()}` : '')
+    : st && st.dbl > 0 ? `עסקה: עוד ${many(st.dbl, 'ניקוי כפול אחד', 'ניקויים כפולים')}` + (run.camp ? ` · ${campGoal()}` : '')
     : run.daily || run.camp ? runLabel() : '';
 }
 const NO_RESCUE = ['double', 'live'];
@@ -513,7 +567,7 @@ const puzzle = createPuzzle($('pCanvas'), {
   onOver: () => { audio.gameOver(); vibrate([60, 60, 120]); say('p', me().lines.over, 'sad', 3000); clearTimeout(overTimer); overTimer = setTimeout(showPuzzleOver, 800); },
   onRevive: () => { clearTimeout(overTimer); $('pOver').hidden = true; paintLocks(); $('pAvatar').innerHTML = svgChar(me(), 'idle'); react($('pAvatar'), ''); },
   onTargetHit: (id) => { hammerUsed = true; audio.boom(id !== 'hammer'); vibrate(30); if (id !== 'hammer') shakeStage('pStage'); },
-  onTargetDone: () => { pCharge = 0; hammerUsed = false; paintPower(); status(puzzle.state); if (puzzle.state.over) showPuzzleOver(); },
+  onTargetDone: () => { pCharge = 0; hammerUsed = false; closeAb(); say('p', me().lines.ability, 'ability'); paintPower(); status(puzzle.state); if (puzzle.state.over) showPuzzleOver(); },
 });
 // Abilities only work while the game is live: not behind the pause card or the game-over card.
 const puzzleLocked = () => puzzle.paused || !$('pPause').hidden || !$('pOver').hidden;
@@ -521,38 +575,80 @@ function paintLocks() {
   $('pPower').disabled = puzzleLocked();
   $('iPower').disabled = inter.paused || !$('iPause').hidden || !$('iOver').hidden;
 }
-function usePuzzlePower() {
-  if (puzzleLocked()) return;
+// Every ability shows what it will do first. Aimed ones: drag on the board and release to hit.
+// Instant ones: the board shows the effect and the player confirms or cancels.
+const AIMED = ['bomb', 'row', 'cross', 'hammer'];
+function openAb(aimed) {
+  const c = me(), p = $('pAbDesc'), name = document.createElement('b');
+  name.textContent = c.ability.name + ': ';
+  p.replaceChildren(name, c.ability.desc + (aimed ? '. גררו על הלוח ושחררו.' : '.'));
+  $('pAb').classList.toggle('aim', aimed);
+  $('pAb').hidden = false;
+  document.querySelector('#puzzle .strip').classList.add('choosing');
+}
+function closeAb() {
+  $('pAb').hidden = true;
+  document.querySelector('#puzzle .strip').classList.remove('choosing');
+}
+function cancelPower() {
   if (puzzle.targeting) {
     puzzle.cancelTarget();
     if (hammerUsed) { pCharge = 0; hammerUsed = false; }
-    // cancelling a rescue brings the game-over card back only if no piece fits anywhere
-    if (puzzle.state.over) showPuzzleOver();
-    else { clearTimeout(overTimer); $('pOver').hidden = true; paintLocks(); }
-    paintPower(); status(puzzle.state); return;
   }
+  puzzle.preview(null);
+  closeAb(); armed = null;
+  // cancelling a rescue brings the game-over card back only if no piece fits anywhere
+  if (puzzle.state.over) showPuzzleOver();
+  else { clearTimeout(overTimer); $('pOver').hidden = true; paintLocks(); }
+  paintPower(); status(puzzle.state);
+}
+// The ability being shown: confirming fires this one, whatever happens to the selection meanwhile.
+let armed = null;
+function usePuzzlePower() {
+  if (puzzleLocked()) return;
+  if (puzzle.targeting || puzzle.previewing) { audio.ui(); cancelPower(); return; }
   if (pCharge < P_NEED) { audio.invalid(); say('p', `עוד ${many(P_NEED - pCharge, 'שורה אחת', 'שורות')} ל״${me().ability.name}״`, 'idle', 1600, ''); return; }
-  const c = me(), r = puzzle.useAbility(c.ability.id);
-  if (!r) { audio.invalid(); say('p', 'אין מה לבטל עדיין', 'shock', 1500); return; }
+  const id = me().ability.id;
+  if (AIMED.includes(id)) puzzle.useAbility(id);
+  else if (!puzzle.preview(id)) { audio.invalid(); say('p', 'אין מה לבטל עדיין', 'shock', 1500); return; }
+  armed = id;
+  clearTimeout(overTimer); // the game-over card waits until the preview is confirmed or cancelled
+  audio.ui(); vibrate(15);
+  openAb(AIMED.includes(id));
+  paintPower(); status(puzzle.state);
+}
+function firePower() {
+  if (puzzleLocked() || !puzzle.previewing || puzzle.previewing !== armed) return;
+  const c = me(), id = armed;
+  puzzle.preview(null); closeAb(); armed = null;
+  const r = puzzle.useAbility(id);
+  if (!r) { audio.invalid(); paintPower(); status(puzzle.state); return; }
   audio.ability(); vibrate([20, 30, 20]);
   say('p', c.lines.ability, 'ability');
-  if (r === true && c.ability.id === 'undo') {
+  if (id === 'undo') {
     // undo also takes back what the undone move paid
     if (moveCoins) addCoins(-moveCoins);
     if (save.bestP > bestBeforeMove && puzzle.state.score <= bestBeforeMove) { save.bestP = bestBeforeMove; persist(); $('pBestTop').textContent = save.bestP.toLocaleString('en-US'); }
     moveCoins = 0;
   }
-  if (r === true) { pCharge = 0; if (puzzle.state.over) showPuzzleOver(); }
+  pCharge = 0; if (puzzle.state.over) showPuzzleOver();
   paintPower(); status(puzzle.state);
 }
+$('pAbGo').addEventListener('click', firePower);
+$('pAbNo').addEventListener('click', () => { audio.ui(); cancelPower(); });
 $('pPower').addEventListener('click', usePuzzlePower);
-$('pRescue').addEventListener('click', () => { $('pOver').hidden = true; paintLocks(); usePuzzlePower(); });
+$('pRescue').addEventListener('click', () => {
+  $('pOver').hidden = true;
+  if (!$('pPause').hidden || landscape.matches) { $('pOver').hidden = false; return; }
+  puzzle.resume(); paintLocks(); usePuzzlePower();
+  if (!puzzle.targeting && !puzzle.previewing) { $('pOver').hidden = false; paintLocks(); }
+});
 function startPuzzle(r = { daily: false }) {
   run = r;
   runBest.puzzle = save.bestP;
   show('puzzle');
   clearTimeout(overTimer);
-  $('pOver').hidden = true; $('pPause').hidden = true;
+  $('pOver').hidden = true; $('pPause').hidden = true; closeAb();
   $('pCoach').hidden = save.hintP;
   const c = me();
   $('pAvatar').innerHTML = svgChar(c, 'idle'); react($('pAvatar'), '');
@@ -576,7 +672,8 @@ function pausePuzzle() {
 $('pResume').addEventListener('click', () => { audio.ui(); $('pPause').hidden = true; puzzle.resume(); paintLocks(); });
 
 // ---------- interception ----------
-const I_NEED = 10;
+// Kills the weapon needs: grows with the stage (intercept.js), so later stages can't be swept nonstop.
+const iNeed = () => inter.weaponNeed;
 let iCharge = 0, lastHitSay = 0;
 $('iHp').innerHTML = '<i></i>'.repeat(10);
 function paintHp(h) {
@@ -584,18 +681,19 @@ function paintHp(h) {
   [...$('iHp').children].forEach((el, i) => el.classList.toggle('off', i >= on));
 }
 function paintIPower() {
-  $('iMeter').style.width = (iCharge / I_NEED) * 100 + '%';
-  $('iPower').classList.toggle('ready', iCharge >= I_NEED);
+  $('iMeter').style.width = (Math.min(1, iCharge / iNeed())) * 100 + '%';
+  $('iPower').classList.toggle('ready', iCharge >= iNeed());
 }
 const inter = createIntercept($('iCanvas'), {
-  onWave: (n) => { audio.siren(2.2); vibrate([200, 100, 200]); $('iLvl').textContent = n; const c = me(); say('i', n === 1 ? c.lines.start : c.lines.wave, 'shock', 2400); },
+  onWave: (n) => { audio.siren(2.2); vibrate([200, 100, 200]); $('iLvl').textContent = n; paintIPower(); const c = me(); say('i', n === 1 ? c.lines.start : c.lines.wave, 'shock', 2400); },
   onTick: (sec) => {
     $('iTimer').textContent = `00:${String(sec).padStart(2, '0')}`;
     $('iTimer').parentElement.classList.toggle('low', sec <= 5 && sec > 0);
   },
   onShot: () => { audio.launch(); if (!save.hintI) { save.hintI = true; persist(); $('iCoach').hidden = true; } },
   onBlast: () => audio.boom(false),
-  onKill: (kind, kills) => { audio.pick(); iCharge = Math.min(I_NEED, iCharge + 1); paintIPower(); if (kills % 3 === 0) addCoins(1); },
+  // weapon kills pay coins but don't recharge the weapon
+  onKill: (kind, kills, byWeapon) => { if (!byWeapon) { audio.pick(); iCharge = Math.min(iNeed(), iCharge + 1); paintIPower(); } if (kills % 3 === 0) addCoins(1); },
   onHit: (h) => {
     audio.boom(true); vibrate(80); paintHp(h);
     const hp = $('iHp'); hp.classList.remove('hit'); void hp.offsetWidth; hp.classList.add('hit');
@@ -623,7 +721,7 @@ const inter = createIntercept($('iCanvas'), {
 });
 $('iPower').addEventListener('click', () => {
   if (inter.paused || !$('iPause').hidden || !$('iOver').hidden) return;
-  if (iCharge < I_NEED) { audio.invalid(); say('i', `עוד ${many(I_NEED - iCharge, 'יירוט אחד', 'יירוטים')} ל״${weapon().name}״`, 'idle', 1400, ''); return; }
+  if (iCharge < iNeed()) { audio.invalid(); say('i', `עוד ${many(iNeed() - iCharge, 'יירוט אחד', 'יירוטים')} ל״${weapon().name}״`, 'idle', 1400, ''); return; }
   if (inter.paused || !inter.useWeapon()) return;
   iCharge = 0; audio.ability(); vibrate([20, 30, 20]);
   say('i', me().lines.ability, 'ability');
@@ -641,7 +739,7 @@ function startIntercept(r = { daily: false }) {
   run = r;
   runBest.intercept = save.bestI;
   show('intercept');
-  $('iRunTag').hidden = !run.daily && !run.camp;
+  $('iRunTag').hidden = !run.daily && !run.camp; $('iRunTag').classList.remove('hit');
   $('iRunTag').textContent = run.daily || run.camp ? runLabel(true) : '';
   $('iOver').hidden = true; $('iPause').hidden = true;
   $('iCoach').hidden = save.hintI;
@@ -649,9 +747,9 @@ function startIntercept(r = { daily: false }) {
   $('iAvatar').innerHTML = svgChar(c, 'idle'); react($('iAvatar'), '');
   $('iWIcon').innerHTML = weaponSvg(c.weapon);
   $('iWName').textContent = w.name;
-  iCharge = run.mod === 'charged' ? I_NEED : 0; paintIPower(); paintCoins();
   inter.start(c.weapon, run.daily ? { rngFor: (stage) => rngFor(run.date, 'i' + stage) }
     : run.camp ? { wave: NIGHTS[run.night].wave, health: run.mod === 'crowded' ? 70 : 0 } : {});
+  iCharge = run.mod === 'charged' ? iNeed() : 0; paintIPower(); paintCoins();
   paintHp(inter.state.health);
   paintLocks();
 }
@@ -666,7 +764,11 @@ function onHidden(h) {
 // Turning the phone sideways covers the game with the rotate overlay: pause both games behind their pause card.
 const landscape = matchMedia('(orientation: landscape) and (max-height: 520px)');
 landscape.addEventListener('change', () => {
-  if (!landscape.matches) return;
+  // back upright: a game with no pause card (an open rescue) goes on by itself
+  if (!landscape.matches) {
+    if (current === 'puzzle' && $('pPause').hidden && !document.hidden) { puzzle.resume(); paintLocks(); }
+    return;
+  }
   if (current === 'intercept') pauseIntercept();
   if (current === 'puzzle') pausePuzzle();
 });

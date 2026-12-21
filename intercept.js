@@ -166,7 +166,7 @@ export function createIntercept(cv, hooks) {
 
   function startWave(n) {
     st.wave = n;
-    st.dur = 25 + Math.min(n, 5) * 5;
+    st.dur = 20 + Math.min(n, 5) * 3;
     st.time = st.dur;
     st.plan = planWave(n, st.dur, rngFor ? rngFor(n) : Math.random);
     st.next = 0; st.playT = 0; st.holdUntil = 0;
@@ -179,10 +179,13 @@ export function createIntercept(cv, hooks) {
 
   // The whole stage's launches, in stage time from the end of the siren: when, what, from and to where
   // (as fractions of the sky). Planned up front, so the frame rate never changes what falls.
+  // Steep from stage 1: about a third more launches every stage (more after 4), drones from stage 1,
+  // clusters from 2, and rockets that speed up sharply after stage 4.
   function planWave(n, dur, r) {
-    const every = Math.max(0.42, 1.45 - n * 0.13), plan = [];
+    const every = Math.max(0.16, 1.2 * 0.74 ** (n - 1) * 0.9 ** Math.max(0, n - 4)), plan = [];
+    const pDrone = Math.min(0.35, 0.1 + n * 0.03), pCluster = n >= 2 ? Math.min(0.4, n * 0.04) : 0;
     for (let at = 0.4; at < dur; at += every * (0.6 + r() * 0.8)) {
-      const kind = n >= 2 && r() < 0.2 ? 'drone' : n >= 3 && r() < 0.2 ? 'cluster' : 'rocket';
+      const kind = r() < pDrone ? 'drone' : r() < pCluster ? 'cluster' : 'rocket';
       plan.push({ at, kind, tx: r(), sx: r(), v: r(), t: r() * 6, split: r(), seed: Math.floor(r() * 4294967296) });
     }
     return plan;
@@ -193,7 +196,7 @@ export function createIntercept(cv, hooks) {
   function launch(p, x0, y0, sub) {
     const n = st.wave, kind = p.kind;
     const tx = across(p.tx), sx = x0 ?? across(p.sx), sy = y0 ?? -20 * k;
-    const speed = (kind === 'drone' ? 34 + n * 3 : 46 + n * 7 + p.v * 16) * k;
+    const speed = (kind === 'drone' ? 34 + n * 3 : Math.min(210, 54 + n * 6 + Math.max(0, n - 4) * 32 + p.v * 16)) * k;
     const dx = tx - sx, dy = ground - sy, d = Math.hypot(dx, dy);
     const split = kind === 'cluster' ? ground * (0.3 + p.split * 0.2) : null;
     st.missiles.push({ kind, x: sx, y: sy, vx: (dx / d) * speed, vy: (dy / d) * speed, t: p.t, split, seed: p.seed, puffT: 0 });
@@ -204,23 +207,26 @@ export function createIntercept(cv, hooks) {
     for (let i = 0; i < 3; i++) launch({ kind: 'rocket', tx: r(), v: r(), t: r() * 6 }, m.x, m.y, true);
   }
 
-  function boomAt(x, y, r, chain) {
+  function boomAt(x, y, r, chain, byWeapon, spent) {
     const puffs = Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI * 2 + Math.random(); return [Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.45 + Math.random() * 0.25]; });
-    st.blasts.push({ x, y, r: 0, max: r, t: 0, chain, puffs });
+    st.blasts.push({ x, y, r: 0, max: r, t: 0, chain, puffs, byWeapon, spent });
   }
-  function kill(m) {
+  // What the weapon brings down (directly or through its blasts) scores but does not charge the next
+  // weapon: otherwise a sweep refills its own meter and the sky never fills again. A kill's blast takes
+  // out its neighbours, but theirs only look the part: one link of chain, not a sky-clearing cascade.
+  function kill(m, byWeapon, byChain) {
     if (m.dead) return;
     m.dead = true;
     const pts = m.kind === 'drone' ? 25 : m.kind === 'cluster' ? 20 : 10;
     st.score += pts * st.wave;
     st.kills++;
     for (let i = 0; i < 8; i++) st.parts.push({ x: m.x, y: m.y, vx: (Math.random() - 0.5) * 200 * k, vy: (Math.random() - 0.7) * 200 * k, t: 0, life: 0.5 + Math.random() * 0.4, c: Math.random() < 0.5 ? '#ffd23f' : '#f08a24' });
-    boomAt(m.x, m.y, 26 * k, true);
-    hooks.onKill?.(m.kind, st.kills);
+    boomAt(m.x, m.y, 26 * k, true, byWeapon, byChain);
+    hooks.onKill?.(m.kind, st.kills, !!byWeapon);
     hooks.onScore?.(st.score, st);
   }
   function impact(m) {
-    st.health = Math.max(0, st.health - (m.kind === 'drone' ? 14 : m.kind === 'cluster' ? 12 : 10));
+    st.health = Math.max(0, st.health - (m.kind === 'drone' ? 14 : m.kind === 'cluster' ? 12 : 10) - Math.max(0, st.wave - 4) * 3);
     st.shake = 14; st.flash = 0.35; st.flashC = '255,120,60';
     boomAt(m.x, ground, 34 * k, true);
     if (st.fires.length > 9) st.fires.shift();
@@ -233,7 +239,7 @@ export function createIntercept(cv, hooks) {
   // ---------- weapons ----------
   function applyWeapon(effect) {
     const w = WEAPONS[weaponId];
-    if (effect === 'sweep') { st.missiles.forEach(kill); st.flash = 0.6; st.flashC = '255,240,170'; st.shake = 16; st.hold = 1.5; st.holdUntil = st.playT + 1.5; }
+    if (effect === 'sweep') { st.missiles.forEach((m) => kill(m, true)); st.flash = 0.6; st.flashC = '255,240,170'; st.shake = 16; st.hold = 1.5; st.holdUntil = st.playT + 1.5; }
     if (effect === 'wave') { st.rings.push({ r: 0, t: 0 }); st.hold = 3; st.holdUntil = st.playT + 3; st.shake = 8; }
     if (effect === 'shield') st.shield = 8;
     if (effect === 'auto') { st.auto = 6; st.autoT = 0; }
@@ -244,7 +250,7 @@ export function createIntercept(cv, hooks) {
   function fireAt(x, y, free) {
     if (!free && (st.cool > 0 || st.shots.length >= 4)) return false;
     if (!free) st.cool = 0.22;
-    st.shots.push({ x: turret.x, y: turret.y - turret.r, tx: x, ty: y, trail: [] });
+    st.shots.push({ x: turret.x, y: turret.y - turret.r, tx: x, ty: y, trail: [], free });
     st.aim = Math.atan2(y - (turret.y - turret.r), x - turret.x);
     hooks.onShot?.();
     return true;
@@ -306,7 +312,7 @@ export function createIntercept(cv, hooks) {
         m.dead = true;
         splitCluster(m);
       }
-      if (!m.dead && st.shield > 0 && Math.hypot(m.x - turret.x, m.y - turret.y) < shieldR) { kill(m); continue; }
+      if (!m.dead && st.shield > 0 && Math.hypot(m.x - turret.x, m.y - turret.y) < shieldR) { kill(m, true); continue; }
       if (!m.dead && m.y >= ground) { m.dead = true; impact(m); if (st.phase === 'over') break; }
     }
     // A fatal hit ends the game on this frame: nothing after it may score, so the game-over card,
@@ -316,18 +322,18 @@ export function createIntercept(cv, hooks) {
       const dx = s.tx - s.x, dy = s.ty - s.y, d = Math.hypot(dx, dy), step = 760 * k * dt;
       s.a = Math.atan2(dy, dx);
       if (st.smoke.length < 160) st.smoke.push({ x: s.x, y: s.y, r: 2.5 * k, t: 0, life: 0.7, c: '250,250,250' });
-      if (d <= step) { s.dead = true; boomAt(s.tx, s.ty, 44 * k, false); hooks.onBlast?.(); }
+      if (d <= step) { s.dead = true; boomAt(s.tx, s.ty, 44 * k, false, s.free); hooks.onBlast?.(); }
       else { s.x += (dx / d) * step; s.y += (dy / d) * step; }
     }
     if (st.special) {
       const p = st.special;
       p.t += dt;
       p.y = turret.y - turret.r - (turret.y - turret.r - H * 0.38) * Math.min(1, p.t / 0.6);
-      if (p.t >= 0.75) { st.special = null; boomAt(W / 2, H * 0.38, 70 * k, false); applyWeapon(p.effect); hooks.onWeaponHit?.(p.effect); }
+      if (p.t >= 0.75) { st.special = null; boomAt(W / 2, H * 0.38, 70 * k, false, true); applyWeapon(p.effect); hooks.onWeaponHit?.(p.effect); }
     }
     for (const r of st.rings) {
       r.t += dt; r.r = r.t * 520 * k;
-      for (const m of st.missiles) if (!m.dead && Math.abs(Math.hypot(m.x - turret.x, m.y - turret.y) - r.r) < 30 * k) kill(m);
+      for (const m of st.missiles) if (!m.dead && Math.abs(Math.hypot(m.x - turret.x, m.y - turret.y) - r.r) < 30 * k) kill(m, true);
       if (r.r > H * 1.6) r.dead = true;
     }
     for (const b of st.blasts) {
@@ -335,7 +341,7 @@ export function createIntercept(cv, hooks) {
       const grow = Math.min(1, b.t / 0.16);
       b.r = b.max * (b.t < 0.45 ? 1 - Math.pow(1 - grow, 3) : Math.max(0, 1 - (b.t - 0.45) / 0.3));
       if (b.t > 0.75) b.dead = true;
-      if (b.t < 0.5) for (const m of st.missiles) if (!m.dead && Math.hypot(m.x - b.x, m.y - b.y) < b.r + 5 * k) kill(m);
+      if (b.t < 0.5 && !b.spent) for (const m of st.missiles) if (!m.dead && Math.hypot(m.x - b.x, m.y - b.y) < b.r + 5 * k) kill(m, b.byWeapon, b.chain);
     }
     for (const p of st.parts) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 380 * k * dt; }
     for (const s of st.smoke) { s.t += dt; s.r += 6 * k * dt; s.y -= 4 * k * dt; }
@@ -514,6 +520,9 @@ export function createIntercept(cv, hooks) {
     pause() { cancelAnimationFrame(raf); raf = 0; },
     resume() { if (!raf && st && st.phase !== 'over') { last = performance.now(); raf = requestAnimationFrame(frame); } },
     get paused() { return !raf; },
+    // Kills the weapon should cost at the current stage: the sky fills faster every stage, so a fixed
+    // price would make it nearly free later on.
+    get weaponNeed() { return 10 + 6 * Math.max(0, (st?.wave || 1) - 1); },
     get state() { return st; },
   };
 }

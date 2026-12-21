@@ -4,22 +4,30 @@
 
 // Targets from simulated players (no abilities): an average puzzle player passes night 1 about 85% of the
 // time, night 3 about 70%, night 5 about 60%; the missile night is the hard one, about half.
-// Interception scores grow fast with the stage, so its targets are much higher than the puzzle's.
+// Interception (bots on the tuned difficulty): night 2 needs about the end of stage 2 — a beginner falls in
+// stage 2, a casual player gets past it. The missile night needs stage 2 and most of stage 3 (2,500 on screen).
 export const NIGHTS = [
   { game: 'puzzle', name: 'הלילה הראשון', target: 150 },
-  { game: 'intercept', name: 'צבע אדום בשלוש בלילה', target: 500 },
+  { game: 'intercept', name: 'צבע אדום בשלוש בלילה', target: 600 },
   { game: 'puzzle', name: 'לילה של שכנים', target: 200 },
   // The missile night (Iran): starts at stage 2 and worth double.
-  { game: 'intercept', name: 'ליל הטילים', target: 3000, mult: 2, wave: 2, iran: true },
+  { game: 'intercept', name: 'ליל הטילים', target: 5000, mult: 2, wave: 2, iran: true },
   { game: 'puzzle', name: 'הלילה האחרון', target: 250 },
 ];
+// The targets before the interception retune: saves from then are read against them.
+const OLD_TARGETS = [150, 500, 200, 3000, 250];
 export const START_TRUST = 50;
 export const WIN = 10, MISS = -15; // trust after a night that beat or missed its target
+// Coins for beating a night's target: later nights pay more.
+export const reward = (night) => 20 + 10 * night;
 
 // What a choice leaves for the next night.
+// what: the effect on each game, shown before the night.
 export const MODS = {
-  charged: { name: 'מתחילים עם יכולת מלאה', good: true },
-  crowded: { name: 'ממ״ד צפוף: לבנים על הלוח, העיר פגועה', good: false },
+  charged: { name: 'מתחילים עם יכולת מלאה', good: true,
+    what: { puzzle: 'היכולת מלאה כבר מהמהלך הראשון', intercept: 'הנשק המיוחד טעון כבר מההתחלה' } },
+  crowded: { name: 'ממ״ד צפוף', good: false,
+    what: { puzzle: '6 לבנים של שכנים כבר על הלוח', intercept: 'העיר מתחילה פגועה: 70 בריאות' } },
 };
 
 // who: a character id. The last dilemma before the Iran night is always the same one.
@@ -74,7 +82,7 @@ export const DILEMMAS = [
 ];
 
 export const clampTrust = (t) => Math.max(0, Math.min(100, t));
-export const fresh = () => ({ v: 1, night: 0, trust: START_TRUST, total: 0, scores: [], mod: null, used: [],
+export const fresh = () => ({ v: 1, night: 0, trust: START_TRUST, total: 0, scores: [], hits: [], mod: null, used: [],
   stage: 'ready', last: null, dilemma: null, end: null });
 
 // Saved state is checked field by field; anything that does not fit starts a new campaign.
@@ -83,8 +91,10 @@ const STAGES = ['ready', 'playing', 'morning', 'over'];
 const whole = (v) => Number.isSafeInteger(v) && v >= 0;
 export function parse(v) {
   if (!v || typeof v !== 'object' || v.v !== 1) return null;
+  const bools = (a) => Array.isArray(a) && a.every((b) => typeof b === 'boolean');
   const ok = whole(v.night) && v.night < NIGHTS.length && whole(v.trust) && v.trust <= 100 && whole(v.total)
-    && Array.isArray(v.scores) && v.scores.every(whole) && Array.isArray(v.used) && v.used.every((id) => IDS.has(id))
+    && Array.isArray(v.scores) && v.scores.every(whole) && (v.hits === undefined || (bools(v.hits) && v.hits.length === v.scores.length))
+    && (v.last == null || v.last.target === undefined || whole(v.last.target)) && Array.isArray(v.used) && v.used.every((id) => IDS.has(id))
     && (v.mod === null || Object.hasOwn(MODS, v.mod)) && STAGES.includes(v.stage)
     && (v.dilemma === null || IDS.has(v.dilemma)) && [null, 'fired', 'won'].includes(v.end)
     && (v.live === undefined || whole(v.live))
@@ -92,9 +102,17 @@ export function parse(v) {
       && (v.picked.delta === undefined || Number.isSafeInteger(v.picked.delta))))
     && (v.tab === undefined || typeof v.tab === 'string') && (v.at === undefined || whole(v.at))
     && (v.last === null || (whole(v.last.night) && v.last.night < NIGHTS.length && whole(v.last.score) && whole(v.last.pts)
-      && typeof v.last.hit === 'boolean' && Number.isSafeInteger(v.last.delta)))
+      && typeof v.last.hit === 'boolean' && Number.isSafeInteger(v.last.delta) && (v.last.coins === undefined || whole(v.last.coins))))
     && (v.stage === 'ready' || v.stage === 'playing' || v.last !== null) && (v.stage !== 'morning' || v.dilemma !== null);
-  return ok ? v : null;
+  if (!ok) return null;
+  // A night is judged by the target it was played with, so a later retune never turns a ✓ into a ✗.
+  if (v.hits === undefined) {
+    const hits = v.scores.map((p, i) => p >= OLD_TARGETS[i]);
+    if (v.last && v.last.night === hits.length - 1) hits[v.last.night] = v.last.hit;
+    v = { ...v, hits };
+  }
+  if (v.last && v.last.target === undefined) v = { ...v, last: { ...v.last, target: OLD_TARGETS[v.last.night] } };
+  return v;
 }
 // The option a saved pick points to.
 export const pickedOption = (p) => p && dilemmaById(p.id)[p.side];
@@ -104,8 +122,8 @@ export const dilemmaById = (id) => (id === IRAN_EVE.id ? IRAN_EVE : DILEMMAS.fin
 export function endNight(c, score) {
   const n = NIGHTS[c.night], pts = score * (n.mult || 1), hit = pts >= n.target;
   const trust = clampTrust(c.trust + (hit ? WIN : MISS)), delta = trust - c.trust;
-  const next = { ...c, total: c.total + pts, scores: [...c.scores, pts], trust, mod: null,
-    last: { night: c.night, score, pts, hit, delta } };
+  const next = { ...c, total: c.total + pts, scores: [...c.scores, pts], hits: [...(c.hits || []), hit], trust, mod: null,
+    last: { night: c.night, score, pts, hit, delta, coins: hit ? reward(c.night) : 0, target: n.target } };
   if (trust <= 0) return { ...next, stage: 'over', dilemma: null, end: 'fired' };
   if (c.night === NIGHTS.length - 1) return { ...next, stage: 'over', dilemma: null, end: 'won' };
   const pool = DILEMMAS.filter((d) => !c.used.includes(d.id));

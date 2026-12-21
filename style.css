@@ -153,6 +153,13 @@ body[data-screen="chars"] .bg-chars, body[data-screen="camp"] .bg-chars, body[da
 
 /* ---------- shared game strip ---------- */
 .strip { flex: none; display: flex; align-items: center; gap: 8px; height: 76px; }
+.strip.choosing .avatar, .strip.choosing .bubble { display: none; }
+.ab-card { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 4px; background: var(--cream); border: 3px solid var(--ol); border-radius: 14px; padding: 4px 8px; }
+.ab-card p { margin: 0; font-weight: 800; font-size: .8rem; line-height: 1.2; color: var(--ink, #1d1a1e); }
+.ab-card p b { color: #c8402f; }
+.ab-row { display: flex; gap: 6px; }
+.ab-row .btn.small { flex: 1; padding: 3px 6px; font-size: .9rem; min-height: 0; }
+.ab-card.aim .ab-row #pAbGo { display: none; }
 .avatar { width: 58px; flex: none; aspect-ratio: 200/256; background: radial-gradient(circle at 50% 60%, rgba(255,255,255,.35), transparent 70%); }
 .power-btn { flex: none; width: 96px; background: var(--cream); border: 3px solid var(--ol); border-radius: 14px; padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; align-items: stretch;
   text-align: center; box-shadow: 0 4px 0 var(--ol); }
@@ -393,3 +400,33 @@ canvas { display: block; flex: none; touch-action: none; -webkit-user-select: no
   .daily-note { font-size: .78rem; }
 }
 .camp-card bdi { white-space: nowrap; }
+
+/* campaign: the five nights, the rules, the target */
+.camp-path { list-style: none; margin: 2px 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); position: relative; }
+.camp-path::before { content: ''; position: absolute; top: 19px; inset-inline: 10%; height: 4px; background: #d9d2c2; border-radius: 2px; }
+.camp-path .node { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.camp-path .dot { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #efe8d8; border: 2.5px solid var(--ol); color: #8a8172; }
+.camp-path .dot svg { width: 20px; height: 20px; fill: currentColor; }
+.camp-path small { font-weight: 800; font-size: .72rem; color: var(--muted); white-space: nowrap; }
+.camp-path .iran .dot { color: var(--red-d); }
+.camp-path .now .dot { background: var(--gold); color: var(--ol); animation: nodePulse 1.4s ease-in-out infinite; }
+.camp-path .now small { color: var(--ol); }
+.camp-path .hit .dot { background: var(--green); color: #fff; }
+.camp-path .miss .dot { background: var(--red); color: #fff; }
+.camp-path .just .dot { animation: nodePop .6s cubic-bezier(.3, 1.6, .5, 1) both; }
+@keyframes nodePulse { 50% { transform: scale(1.12); } }
+@keyframes nodePop { 0% { transform: scale(.4); } 100% { transform: scale(1); } }
+.camp-rules { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; text-align: start; font-weight: 600; font-size: .85rem; line-height: 1.35; }
+.camp-rules li { background: #f3eddf; border-radius: 10px; padding: 4px 10px; }
+.camp-goal { font-family: var(--display); font-weight: 700; font-size: 1.15rem; }
+.camp-note .warn { color: var(--red-d); }
+.dtag.hit, .iscore .dtag.hit { background: var(--green-d); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .camp-path .now .dot, .camp-path .just .dot { animation: none; } }
+#camp .daily-hero { overflow: hidden; }
+#camp .daily-art { min-height: 0; }
+@media (max-height: 640px) {
+  .camp-path .dot { width: 30px; height: 30px; }
+  .camp-path .dot svg { width: 16px; height: 16px; }
+  .camp-path::before { top: 15px; }
+  .camp-card { gap: 6px; }
+}

@@ -29,7 +29,7 @@ const DRAG_MIN = 10; // CSS px a finger must travel before a release counts as a
 
 export function createPuzzle(cv, hooks) {
   const ctx = cv.getContext('2d');
-  let st, prev = null, W, H, cs, m, bx, by, trayY, dpr = 1, drag = null, fx = [], chips = [], pops = new Map(), target = null, hover = null, raf = 0, shake = 0;
+  let st, prev = null, W, H, cs, m, bx, by, trayY, dpr = 1, drag = null, fx = [], chips = [], pops = new Map(), target = null, hover = null, aim = null, pv = null, raf = 0, shake = 0;
   let bgC = null, sprites = [], comboT = 0;
   // deal(n) gives the seeded stream for the n-th tray of the daily challenge; null in normal play.
   let deal = null, rnd = Math.random;
@@ -136,12 +136,12 @@ export function createPuzzle(cv, hooks) {
     return c;
   }
 
-  const canPlace = (cells, gx, gy) => cells.every(([x, y]) => {
+  const canPlace = (cells, gx, gy, grid = st.grid) => cells.every(([x, y]) => {
     const X = gx + x, Y = gy + y;
-    return X >= 0 && Y >= 0 && X < N && Y < N && st.grid[Y * N + X] < 0;
+    return X >= 0 && Y >= 0 && X < N && Y < N && grid[Y * N + X] < 0;
   });
-  function fitsAnywhere(cells) {
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (canPlace(cells, x, y)) return true;
+  function fitsAnywhere(cells, grid = st.grid) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (canPlace(cells, x, y, grid)) return true;
     return false;
   }
   const randomColor = () => (rnd() < 0.78 ? Math.floor(rnd() * BLUES) : BLUES + Math.floor(rnd() * (COLORS.length - BLUES)));
@@ -266,6 +266,15 @@ export function createPuzzle(cv, hooks) {
     if (id === 'hammer') k.push(cy * N + cx);
     return k;
   }
+  // What an instant ability is about to do, drawn before the player confirms it.
+  const PREVIEW_TRAY = ['shuffle', 'singles', 'rotate'];
+  function previewCells(id) {
+    const k = [];
+    if (id === 'clearCenter') for (let y = 2; y < 6; y++) for (let x = 2; x < 6; x++) k.push(y * N + x);
+    if (id === 'bottom') for (let y = 6; y < 8; y++) for (let x = 0; x < N; x++) k.push(y * N + x);
+    if (id === 'undo' && prev) for (let i = 0; i < N * N; i++) if (st.grid[i] >= 0 && prev.grid[i] < 0) k.push(i);
+    return k;
+  }
   function applyTarget(cx, cy) {
     const id = target.id;
     if (id === 'hammer' && st.grid[cy * N + cx] < 0) { hooks.onInvalid?.(); return; }
@@ -273,7 +282,7 @@ export function createPuzzle(cv, hooks) {
     shake = id === 'hammer' ? 4 : 9;
     hooks.onTargetHit?.(id);
     if (id === 'hammer' && --st.hammer > 0) { hooks.onScore?.(st.score, st); checkOver(); return; }
-    target = null; hover = null;
+    target = null; hover = null; aim = null;
     hooks.onTargetDone?.();
     hooks.onScore?.(st.score, st);
     checkOver();
@@ -323,7 +332,14 @@ export function createPuzzle(cv, hooks) {
         cols.forEach((c) => { for (let y = 0; y < N; y++) tint.add(y * N + c); });
       }
     }
-    if (target && hover) targetCells(target.id, hover[0], hover[1]).forEach((k) => danger.add(k));
+    const bad = target && hover && target.id === 'hammer' && st.grid[hover[1] * N + hover[0]] < 0;
+    if (target && hover && !bad) targetCells(target.id, hover[0], hover[1]).forEach((k) => danger.add(k));
+    if (pv) previewCells(pv).forEach((k) => danger.add(k));
+    if (target && hover) {
+      // guides along the row and column, so the aim shows past the finger
+      ctx.fillStyle = bad ? 'rgba(255,255,255,.12)' : 'rgba(255,210,63,.16)';
+      ctx.fillRect(bx, by + hover[1] * cs, cs * N, cs); ctx.fillRect(bx + hover[0] * cs, by, cs, cs * N);
+    }
 
     for (let k = 0; k < N * N; k++) {
       const v = st.grid[k];
@@ -339,8 +355,9 @@ export function createPuzzle(cv, hooks) {
         brick(px, py, cs, tint.has(k) ? drag.p.color : v);
         if (tint.has(k)) { ctx.fillStyle = 'rgba(255,255,255,' + (0.18 + 0.12 * Math.sin(now / 90)) + ')'; ctx.fillRect(px, py, cs, cs); }
       }
-      if (danger.has(k)) { ctx.fillStyle = 'rgba(255,80,60,.5)'; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2); }
+      if (danger.has(k)) { ctx.fillStyle = `rgba(255,80,60,${0.42 + 0.14 * Math.sin(now / 110)})`; ctx.fillRect(px + 1, py + 1, cs - 2, cs - 2); }
     }
+    if (pv === 'undo' && prev) prev.grid.forEach((v, i) => { if (v >= 0 && st.grid[i] < 0) brick(bx + (i % N) * cs, by + Math.floor(i / N) * cs, cs, v, 0.45); });
     if (ghost) drag.p.cells.forEach(([x, y]) => brick(bx + (ghost.gx + x) * cs, by + (ghost.gy + y) * cs, cs, drag.p.color, 0.35));
 
     fx = fx.filter((f) => now - f.t0 < 320);
@@ -377,14 +394,29 @@ export function createPuzzle(cv, hooks) {
     ctx.restore();
 
     const slotW = W / 3;
-    st.tray.forEach((p, i) => {
-      if (!p || (drag && drag.i === i)) return;
-      const [pw, ph] = dims(p.cells);
+    // A preview shows the tray the ability leaves: undo brings back the old one (playable on the old board),
+    // singles and shuffle fill all three slots, empty ones too.
+    const undoing = pv === 'undo' && prev, grid = undoing ? prev.grid : st.grid;
+    [0, 1, 2].forEach((i) => {
+      const p0 = (undoing ? prev.tray : st.tray)[i];
+      if (drag && drag.i === i) return;
+      const p = pv === 'singles' ? { cells: [[0, 0]], color: p0 ? p0.color : 0 } : pv === 'shuffle' && !p0 ? { cells: [], color: 0 }
+        : !p0 ? null : pv === 'rotate' ? { ...p0, cells: rotate(p0.cells) } : p0;
+      if (!p) return;
+      const [pw, ph] = p.cells.length ? dims(p.cells) : [1, 1];
       const sc = Math.min(0.55, (slotW * 0.8) / (pw * cs), 2.6 / ph);
       const s = cs * sc, cx = W - slotW * (i + 0.5), cy = trayY + cs * 1.4;
-      const ok = fitsAnywhere(p.cells);
-      p.cells.forEach(([x, y]) => brick(cx - (pw * s) / 2 + x * s, cy - (ph * s) / 2 + y * s, s, p.color, ok ? 1 : 0.3));
+      const ok = fitsAnywhere(p.cells, grid), fade = pv === 'shuffle' ? 0.25 : 1;
+      p.cells.forEach(([x, y]) => brick(cx - (pw * s) / 2 + x * s, cy - (ph * s) / 2 + y * s, s, p.color, (ok ? 1 : 0.3) * fade));
+      if (pv === 'shuffle') {
+        ctx.save(); ctx.font = `700 ${Math.round(cs * 0.9)}px Fredoka, Rubik, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 5; ctx.strokeStyle = '#000'; ctx.strokeText('?', cx, cy); ctx.fillStyle = '#ffd23f'; ctx.fillText('?', cx, cy); ctx.restore();
+      }
     });
+    if (PREVIEW_TRAY.includes(pv) || pv === 'undo') {
+      ctx.save(); ctx.setLineDash([8, 6]); ctx.lineDashOffset = -now / 30; ctx.strokeStyle = '#ffd23f'; ctx.lineWidth = 3;
+      ctx.strokeRect(6, trayY + cs * 0.1, W - 12, cs * 2.6); ctx.restore();
+    }
     if (drag) {
       const g = dragGeom();
       ctx.fillStyle = 'rgba(0,0,0,.35)';
@@ -401,7 +433,15 @@ export function createPuzzle(cv, hooks) {
     e.preventDefault();
     if (!raf) return; // paused
     if (drag) return; // a second finger never steals the piece
-    if (target) { const c = cellAt(x, y); if (c) applyTarget(c[0], c[1]); return; }
+    if (pv) return; // the player confirms or cancels the preview first
+    if (target) {
+      // Aim with the finger down; the hit lands on release, and releasing off the board cancels.
+      if (aim != null) return;
+      aim = e.pointerId; hover = cellAt(x, y);
+      try { cv.setPointerCapture(e.pointerId); } catch {}
+      hooks.onAim?.(!!hover);
+      return;
+    }
     if (st.over || y < trayY - cs * 0.3) return;
     const i = 2 - Math.min(2, Math.floor(x / (W / 3)));
     if (!st.tray[i]) return;
@@ -412,9 +452,17 @@ export function createPuzzle(cv, hooks) {
   cv.addEventListener('pointermove', (e) => {
     const [x, y] = pos(e);
     if (drag) { if (e.pointerId === drag.id) { drag.x = x; drag.y = y; if (Math.hypot(x - drag.sx, y - drag.sy) >= DRAG_MIN) drag.moved = true; } }
-    else if (target) hover = cellAt(x, y);
+    else if (target && (aim === e.pointerId || (aim == null && e.pointerType === 'mouse'))) hover = cellAt(x, y);
   });
   cv.addEventListener('pointerup', (e) => {
+    if (!raf) { aim = null; hover = null; return; } // paused: a held aim never fires behind the pause card
+    if (target && aim === e.pointerId) {
+      aim = null;
+      const c = cellAt(...pos(e));
+      if (e.pointerType !== 'mouse') hover = null;
+      if (c) applyTarget(c[0], c[1]); else hooks.onAim?.(false);
+      return;
+    }
     if (!drag || e.pointerId !== drag.id) return;
     const [x, y] = pos(e); drag.x = x; drag.y = y;
     if (Math.hypot(x - drag.sx, y - drag.sy) >= DRAG_MIN) drag.moved = true;
@@ -424,7 +472,10 @@ export function createPuzzle(cv, hooks) {
     if (g.ok) place(i, g.gx, g.gy);
     else if (g.top < by + cs * N) hooks.onInvalid?.();
   });
-  const cancel = (e) => { if (drag && (!e || e.pointerId === drag.id)) drag = null; };
+  const cancel = (e) => {
+    if (drag && (!e || e.pointerId === drag.id)) drag = null;
+    if (aim != null && (!e || e.pointerId === aim)) { aim = null; hover = null; }
+  };
   cv.addEventListener('pointercancel', cancel);
   cv.addEventListener('lostpointercapture', cancel);
   cv.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -432,13 +483,16 @@ export function createPuzzle(cv, hooks) {
   watchDpr(() => { if (st) resize(); });
 
   return {
-    start(opts = {}) { deal = opts.deal || null; rnd = Math.random; st = fresh(); junk(opts.junk || 0); prev = null; target = null; fx = []; chips = []; pops.clear(); refill(); resize(); hooks.onScore?.(0, st); if (!raf) raf = requestAnimationFrame(draw); },
-    stop() { cancelAnimationFrame(raf); raf = 0; drag = null; },
-    pause() { cancelAnimationFrame(raf); raf = 0; drag = null; },
+    start(opts = {}) { deal = opts.deal || null; rnd = Math.random; st = fresh(); junk(opts.junk || 0); prev = null; target = null; aim = null; pv = null; fx = []; chips = []; pops.clear(); refill(); resize(); hooks.onScore?.(0, st); if (!raf) raf = requestAnimationFrame(draw); },
+    stop() { cancelAnimationFrame(raf); raf = 0; drag = null; aim = null; hover = null; },
+    pause() { cancelAnimationFrame(raf); raf = 0; drag = null; aim = null; hover = null; },
     resume() { if (!raf && st) raf = requestAnimationFrame(draw); },
     useAbility,
     // Cancelling re-checks the board: hits already made may have opened room for a piece.
-    cancelTarget() { target = null; hover = null; if (st) checkOver(); },
+    cancelTarget() { target = null; hover = null; aim = null; if (st) { st.hammer = 0; checkOver(); } },
+    // Show (id) or hide (null) what an instant ability would do. Undo with nothing to undo has no preview.
+    preview(id) { if (id === 'undo' && !prev) return false; pv = id; drag = null; return true; },
+    get previewing() { return pv; },
     get paused() { return !raf; },
     get state() { return st; },
     get targeting() { return !!target; },
