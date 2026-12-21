@@ -115,6 +115,7 @@ function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
   bubble.textContent = text;
   bubble.classList.remove('duet');
   bubble.classList.add('show');
+  fit(bubble);
   av.innerHTML = svgChar(me(), mood === 'ability' ? 'happy' : mood);
   react(av, reaction);
   clearTimeout(timers[where]);
@@ -124,13 +125,31 @@ function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
   }, ms);
 }
 
+// The in-game bubbles have a fixed height: long lines step down the font size until they fit, instead of being cut off.
+function fit(bubble) {
+  bubble.style.fontSize = '';
+  bubble.classList.remove('tight');
+  if (!bubble.classList.contains('side')) return;
+  const over = () => bubble.scrollHeight > bubble.clientHeight + 1;
+  for (const size of ['.78rem', '.72rem', '.66rem', '.6rem']) {
+    if (!over()) return;
+    bubble.style.fontSize = size;
+  }
+  if (over()) bubble.classList.add('tight'); // last resort on narrow phones: drop the guest's face, keep the name
+}
+
 // Another character's line in the same bubble, with their face and name.
 function guestSay(where, who, text, ms) {
   const bubble = $(where + 'Bubble'), face = document.createElement('span'), name = document.createElement('b');
   face.className = 'guest'; face.innerHTML = svgChar(who, 'happy');
   name.textContent = who.name + ': ';
-  bubble.replaceChildren(face, name, text);
+  // The line gets its own direction, so an English line after a Hebrew name doesn't come out scrambled.
+  const line = document.createElement('bdi');
+  line.textContent = text;
+  if (/^[^\u0590-\u05ff]*[a-z]/i.test(text)) line.className = 'ltr';
+  bubble.replaceChildren(face, name, line);
   bubble.classList.add('show', 'duet');
+  fit(bubble);
   clearTimeout(timers[where]);
   timers[where] = setTimeout(() => bubble.classList.remove('show'), ms);
 }
@@ -874,5 +893,5 @@ setTimeout(() => say('hero', me().lines.start, 'happy', 2600), 500);
 // Ask the browser not to clear the save under storage pressure. Only for the installed app: Firefox
 // would otherwise show a permission prompt to someone who just opened a link.
 if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) navigator.storage?.persist?.().catch(() => {});
-window.__mamad = { puzzle, inter, save, readDay, cards, get run() { return run; } };
+window.__mamad = { puzzle, inter, save, readDay, cards, say, guestSay, get run() { return run; } };
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

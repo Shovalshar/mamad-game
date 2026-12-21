@@ -92,7 +92,7 @@ body[data-screen="chars"] .bg-chars, body[data-screen="camp"] .bg-chars, body[da
 .plate span { color: var(--muted); font-size: .8rem; font-weight: 600; }
 
 .bubble { background: #fff; color: var(--ol); border: 3px solid var(--ol); border-radius: 18px; padding: 7px 14px; font-weight: 800; font-size: .95rem;
-  position: absolute; top: 0; max-width: 85%; text-align: center; box-shadow: 0 3px 0 var(--ol); opacity: 0; transform: scale(.8); transition: .18s; z-index: 2; }
+  position: absolute; top: 0; max-width: 85%; text-align: center; box-shadow: 0 3px 0 var(--ol); opacity: 0; transform: scale(.8); transition: opacity .18s, transform .18s; z-index: 2; }
 .bubble.show { opacity: 1; transform: none; }
 .bubble::after { content: ""; position: absolute; bottom: -12px; left: 50%; margin-left: -10px; width: 18px; height: 18px; background: #fff;
   border: 3px solid var(--ol); border-top: 0; border-left: 0; transform: rotate(45deg) translate(-4px, -4px);
@@ -436,14 +436,16 @@ canvas { display: block; flex: none; touch-action: none; -webkit-user-select: no
 .basic .menu-row, .basic #pShare, .basic #iShare { display: none !important; }
 
 /* Duets: the other character's face and name inside the speech bubble. */
-.bubble .guest { display: inline-block; width: 22px; height: 28px; vertical-align: middle; margin-inline-end: 4px; }
+.bubble .guest { display: inline-block; width: 1.6em; height: 2em; vertical-align: middle; margin-inline-end: 4px; }
+.bubble.tight .guest { display: none; }
+.bubble bdi.ltr { display: inline-block; } /* an English line wrapped inside a Hebrew one comes out in the wrong order */
 .bubble .guest svg { width: 100%; height: 100%; }
 .bubble.duet b { color: #c8402f; }
 
 /* Campaign surprise: someone barges in at the top of the game. Taps go through it. */
 .surprise { position: absolute; left: 10px; right: 10px; top: 8px; z-index: 4; display: flex; gap: 10px; align-items: center; pointer-events: none;
   background: var(--cream); border: 3px solid var(--ol); border-radius: 16px; box-shadow: 0 4px 0 var(--ol); padding: 6px 10px; }
-#iSurprise { top: 20px; left: 22px; right: 22px; }
+#iSurprise { top: 56px; left: 22px; right: 22px; } /* below the score pill */
 .surprise .s-face { width: 50px; height: 64px; flex: none; }
 .surprise .s-face svg { width: 100%; height: 100%; }
 .surprise div { min-width: 0; }
