@@ -9,6 +9,7 @@ import { NIGHTS, MODS, WIN, MISS, SURPRISES, reward, parse as parseCamp, fresh a
 
 import { FULL } from './edition.js';
 import { duetFor } from './duets.js';
+import { VOICES } from './voices.js';
 
 const $ = (id) => document.getElementById(id);
 // The base version shows only the two games and the characters: no daily, 5 nights, sharing or duets.
@@ -32,6 +33,7 @@ function loadSave() {
     bestC: count(store.get('bestC', 0)),
     music: store.get('music', true) !== false,
     sfx: store.get('sfx', true) !== false,
+    voice: store.get('voice', true) !== false,
     hintP: store.get('hintP', false) === true,
     hintI: store.get('hintI', false) === true,
   };
@@ -81,7 +83,7 @@ const many = (n, one, plural) => (n === 1 ? one : `${n} ${plural}`);
 const ltr = (t) => `<bdi dir="ltr">${t}</bdi>`;
 const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 
-audio.setFlags(save.music, save.sfx);
+audio.setFlags(save.music, save.sfx, save.voice);
 // iOS Safari counts touchend/click as the unlocking gesture, not pointerdown: try on all of them.
 ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((t) =>
   document.addEventListener(t, () => audio.unlock(), { capture: true, passive: true }));
@@ -118,12 +120,30 @@ function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
   fit(bubble);
   av.innerHTML = svgChar(me(), mood === 'ability' ? 'happy' : mood);
   react(av, reaction);
-  clearTimeout(timers[where]);
-  timers[where] = setTimeout(() => {
+  const hide = () => {
     bubble.classList.remove('show');
     if (!av.classList.contains('react-over')) av.innerHTML = svgChar(me(), 'idle');
-  }, ms);
+  };
+  clearTimeout(timers[where]);
+  timers[where] = setTimeout(hide, ms);
+  return speak(where, me().id, text, ms, hide);
 }
+
+// The character reads the line out (voices.js; lines built on the fly have no recording and stay silent), and the
+// bubble stays open until the reading ends. Resolves with the speech length in ms, 0 if nothing was read.
+const lineTok = {};
+function speak(where, id, text, ms, hide) {
+  const tok = (lineTok[where] = (lineTok[where] || 0) + 1), url = save.voice && VOICES[id + '|' + text];
+  if (!url) return Promise.resolve(0);
+  const t0 = performance.now();
+  return audio.speak(url).then((len) => {
+    if (!len || lineTok[where] !== tok) return 0;
+    const left = ms - (performance.now() - t0);
+    if (len + 400 > left) { clearTimeout(timers[where]); timers[where] = setTimeout(hide, len + 400); }
+    return len;
+  });
+}
+const preloadVoices = (id) => audio.preloadVoices(Object.keys(VOICES).filter((k) => k.startsWith(id + '|')).map((k) => VOICES[k]));
 
 // The in-game bubbles have a fixed height: long lines step down the font size until they fit, instead of being cut off.
 function fit(bubble) {
@@ -150,8 +170,10 @@ function guestSay(where, who, text, ms) {
   bubble.replaceChildren(face, name, line);
   bubble.classList.add('show', 'duet');
   fit(bubble);
+  const hide = () => bubble.classList.remove('show');
   clearTimeout(timers[where]);
-  timers[where] = setTimeout(() => bubble.classList.remove('show'), ms);
+  timers[where] = setTimeout(hide, ms);
+  return speak(where, who.id, text, ms, hide);
 }
 // A duet (duets.js) for this moment, if the character has one, `chance` of the time. Returns false when
 // none played, so the caller says the usual line: `duet(...) || say(...)`.
@@ -160,10 +182,15 @@ function duet(where, at, chance = 1, mood = 'happy') {
   const d = duetFor(save.sel, at);
   if (!d) return false;
   const mine = d.a === save.sel, other = byId(mine ? d.b : d.a), [first, second] = d.lines;
-  if (mine) say(where, first, mood, 2000); else guestSay(where, other, first, 2200);
-  timers[where + 'd'] = setTimeout(() => {
-    if (mine) guestSay(where, other, second, 2600); else say(where, second, mood, 2400);
-  }, mine ? 1800 : 2000);
+  const t0 = performance.now(), gap = mine ? 1800 : 2000;
+  const read = mine ? say(where, first, mood, 2000) : guestSay(where, other, first, 2200), tok = lineTok[where];
+  read.then((len) => {
+    if (lineTok[where] !== tok) return; // something else took the bubble meanwhile
+    // The answer waits for the first line to be read out.
+    timers[where + 'd'] = setTimeout(() => {
+      if (mine) guestSay(where, other, second, 2600); else say(where, second, mood, 2400);
+    }, Math.max(gap - (performance.now() - t0), len + 250));
+  });
   return true;
 }
 
@@ -202,9 +229,11 @@ $('heroChar').addEventListener('click', () => { const c = me(); duet('hero', Mat
 function paintToggles() {
   $('musicBtn').classList.toggle('off', !save.music);
   $('sfxBtn').classList.toggle('off', !save.sfx);
+  $('voiceBtn').classList.toggle('off', !save.voice);
 }
 $('musicBtn').addEventListener('click', () => { save.music = audio.toggleMusic(); persist(); paintToggles(); });
 $('sfxBtn').addEventListener('click', () => { save.sfx = audio.toggleSfx(); persist(); paintToggles(); audio.ui(); });
+$('voiceBtn').addEventListener('click', () => { save.voice = audio.toggleVoice(); persist(); paintToggles(); audio.ui(); });
 $('goChars').addEventListener('click', () => { audio.ui(); viewing = save.sel; show('chars'); });
 $('goPuzzle').addEventListener('click', () => { audio.ui(); startPuzzle(); });
 $('goIntercept').addEventListener('click', () => { audio.ui(); startIntercept(); });
@@ -531,7 +560,10 @@ function fireSurprise() {
   el.querySelector('small').textContent = s.what;
   el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
   clearTimeout(timers[where + 's']);
-  timers[where + 's'] = setTimeout(() => { el.hidden = true; }, 4600);
+  const hide = () => { el.hidden = true; };
+  timers[where + 's'] = setTimeout(hide, 4600);
+  const url = save.voice && VOICES[s.who + '|' + s.line];
+  if (url) audio.speak(url).then((len) => { if (len + 800 > 4600 && !el.hidden) { clearTimeout(timers[where + 's']); timers[where + 's'] = setTimeout(hide, len + 800); } });
   audio.siren(0.6); vibrate([30, 40, 30]);
   react($(where + 'Avatar'), 'shock');
 }
@@ -755,6 +787,7 @@ $('pRescue').addEventListener('click', () => {
 function startPuzzle(r = { daily: false }) {
   run = r;
   runBest.puzzle = save.bestP;
+  preloadVoices(save.sel);
   show('puzzle');
   clearTimeout(overTimer);
   $('pOver').hidden = true; $('pPause').hidden = true; closeAb(); hideSurprise(); armSurprise();
@@ -852,6 +885,7 @@ $('iResume').addEventListener('click', () => { audio.ui(); $('iPause').hidden = 
 function startIntercept(r = { daily: false }) {
   run = r;
   runBest.intercept = save.bestI;
+  preloadVoices(save.sel);
   show('intercept');
   $('iRunTag').hidden = !run.daily && !run.camp; $('iRunTag').classList.remove('hit');
   $('iRunTag').textContent = run.daily || run.camp ? runLabel(true) : '';

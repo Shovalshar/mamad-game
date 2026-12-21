@@ -1,9 +1,10 @@
-// All sound is synthesized with WebAudio: no audio files, no samples.
-// Graph: sfx ─┐
-//            ├─ master ─ compressor ─ out
-// music ─ duck┘        (duck dips the music under sirens and big booms)
-let ac = null, master, comp, sfx, music, duck, noiseBuf, crackleBuf;
-let musicOn = true, sfxOn = true, musicTimer = null, tempo = 112, step = 0, nextT = 0;
+// Music and effects are synthesized with WebAudio; the only audio files are the characters' voiced lines.
+// Graph: sfx ───┐
+//        voice ─┤
+//               ├─ master ─ compressor ─ out
+// music ─ duck ─┘      (duck dips the music under sirens, big booms and voices)
+let ac = null, master, comp, sfx, voice, music, duck, noiseBuf, crackleBuf;
+let musicOn = true, sfxOn = true, voiceOn = true, musicTimer = null, tempo = 112, step = 0, nextT = 0;
 let hidden = false;
 const MUSIC_VOL = 0.2;
 // Shared music instruments, built once: each hit only adds a source and a gain.
@@ -31,6 +32,7 @@ function ensure() {
   comp.connect(ac.destination);
   master = ac.createGain(); master.gain.value = 0.9; master.connect(comp);
   sfx = ac.createGain(); sfx.gain.value = sfxOn ? 1 : 0; sfx.connect(master);
+  voice = ac.createGain(); voice.gain.value = voiceOn ? 1.1 : 0; voice.connect(master);
   duck = ac.createGain(); duck.gain.value = 1; duck.connect(master);
   music = ac.createGain(); music.gain.value = musicOn ? MUSIC_VOL : 0; music.connect(duck);
 
@@ -111,6 +113,37 @@ function duckMusic(level, hold) {
   duck.gain.cancelScheduledValues(t);
   duck.gain.setTargetAtTime(level, t, 0.03);
   duck.gain.setTargetAtTime(1, t + hold, 0.35);
+}
+
+// ───────────────────────── Voices ─────────────────────────
+// A line's file is fetched once (preloadVoices fetches a character's lines ahead), decoded on first use, and
+// trimmed to the speech: the voice files carry silence at both ends. One voice at a time.
+const voiceRaw = new Map(), voiceDec = new Map();
+let voiceSrc = null, voiceTok = 0;
+function fetchVoice(url) {
+  if (!voiceRaw.has(url)) voiceRaw.set(url, fetch(url).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null));
+  return voiceRaw.get(url);
+}
+function decodeVoice(url) {
+  if (!voiceDec.has(url)) {
+    voiceDec.set(url, fetchVoice(url)
+      .then((raw) => raw && new Promise((res, rej) => ac.decodeAudioData(raw.slice(0), res, rej)))
+      .then((buf) => {
+        if (!buf) return null;
+        const d = buf.getChannelData(0), sr = buf.sampleRate;
+        let a = 0, z = d.length - 1;
+        while (a < z && Math.abs(d[a]) < 0.015) a++;
+        while (z > a && Math.abs(d[z]) < 0.015) z--;
+        return { buf, off: Math.max(0, a / sr - 0.03), len: (z - a) / sr + 0.1 };
+      })
+      .catch(() => { voiceDec.delete(url); return null; }));
+  }
+  return voiceDec.get(url);
+}
+function stopVoice() {
+  if (!voiceSrc) return;
+  try { voiceSrc.stop(); } catch {}
+  voiceSrc = null;
 }
 
 // ───────────────────────── Music ─────────────────────────
@@ -275,7 +308,7 @@ export const audio = {
     hidden = h;
     if (!ac) return;
     // Pause only the scheduler clock: the arrangement (lead, step, nextT) resumes where it froze.
-    if (h) { clearInterval(musicTimer); musicTimer = null; ac.suspend().catch(() => {}); }
+    if (h) { voiceTok++; stopVoice(); clearInterval(musicTimer); musicTimer = null; ac.suspend().catch(() => {}); }
     else { ac.resume().catch(() => {}); if (musicOn) this.startMusic(); }
   },
   setTempo(t) {
@@ -312,7 +345,36 @@ export const audio = {
     }
     return sfxOn;
   },
-  setFlags(m, s) { musicOn = m; sfxOn = s; },
+  get voiceOn() { return voiceOn; },
+  toggleVoice() {
+    voiceOn = !voiceOn;
+    if (!voiceOn) { voiceTok++; stopVoice(); }
+    if (ensure()) voice.gain.setTargetAtTime(voiceOn ? 1.1 : 0, ac.currentTime, 0.02);
+    return voiceOn;
+  },
+  setFlags(m, s, v = true) { musicOn = m; sfxOn = s; voiceOn = v; },
+  preloadVoices(urls) { urls.forEach(fetchVoice); },
+  // Plays a voiced line, cutting off the one before. Resolves with how long the speech runs, in ms (0 if nothing plays).
+  async speak(url) {
+    if (!voiceOn || hidden || !ac) return 0;
+    const tok = ++voiceTok;
+    // A context resumed by this very tap may take a moment (iOS); one still locked after that skips the line.
+    if (ac.state !== 'running') await Promise.race([ac.resume().catch(() => {}), new Promise((r) => setTimeout(r, 300))]);
+    if (ac.state !== 'running') return 0;
+    stopVoice();
+    const v = await decodeVoice(url);
+    if (!v || tok !== voiceTok || !voiceOn || hidden) return 0;
+    const src = ac.createBufferSource(), t = ac.currentTime;
+    src.buffer = v.buf; src.connect(voice);
+    src.onended = () => { if (voiceSrc === src) voiceSrc = null; };
+    src.start(t, v.off, v.len);
+    voiceSrc = src;
+    duck.gain.cancelScheduledValues(t);
+    duck.gain.setTargetAtTime(0.4, t, 0.05);
+    duck.gain.setTargetAtTime(1, t + v.len, 0.3);
+    return v.len * 1000;
+  },
+  stopVoice() { voiceTok++; stopVoice(); },
 
   // Soft tick.
   ui() { tone(1500, 0.04, { type: 'sine', vol: 0.2, to: 1000 }); nz(0.02, { vol: 0.14, f: 5000, type: 'highpass' }); },
