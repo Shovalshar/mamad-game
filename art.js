@@ -131,7 +131,7 @@ export const EARTH_TILE = `<svg xmlns="http://www.w3.org/2000/svg" width="320" h
 const outline = `stroke="#100c10" stroke-width="3.4" ${ink}`;
 
 // Weapons: the six from the reel plus three invented for characters the reel does not pair with one.
-// effect: sweep = every missile on screen; wave = a ring from the dome; shield = dome over the city;
+// effect: sweep = every missile on screen; victory = a sweep followed by a small barrage; wave = a ring from the dome; shield = dome over the city;
 // auto = the battery fires by itself; slow = missiles crawl; freeze = missiles stop.
 export const WEAPONS = {
   interceptor: { name: 'מיירט ענק', effect: 'sweep', desc: 'מפוצץ את כל מה שבשמיים', reel: true,
@@ -177,6 +177,17 @@ export const WEAPONS = {
       <path d="M6 51q6-24 32-30l13 6q17-9 26 1M31 82Q19 49 51 27q15-1 12 22M45 84q-7-27 11-20l9 5q11-7 12-18 4-7 12-4M61 64l3-9m-8-38 3 5m14 1q12 7 10 20" stroke-width="1.65" fill="none"/>
       <path d="M12 52l-1-6 9 1 3 5 5-1M16 39l6-1 4 3 5-1m-6-10 9 4 2 4M20 60l9 5 13 3m-31-5 4 5 1 5m8-1 4 3m4-22 8 5 14-1 5-3M38 47l6 1 1-8 9 1 4-3M41 31l7-2 2 4 9-1m-2 14-6 2-4 4m-7-34 8 4 6-1m8 12 10-1 1-4m-5 11 9-2m-10 9 10-3m-12 9 6-2m-4 13 6-4m9-3 4-4m-9 18 11-8 1-4m-34 11 1 5 6 2 2 5m7-4 4-4 4 1 5-5m-37 4 5 6 4 1" fill="none" stroke="#ffe49e" stroke-width="1.3"/>
     </g>` },
+  victory: { name: 'ניצחון מוחלט', effect: 'victory', desc: 'מפיל הכל ומכריז ניצחון. עד המטח הבא', reel: false,
+    after: 'ניצחון כמעט מוחלט. זה בגלל הקודמים',
+    svg: `<g stroke="#120d08" stroke-width="2.4" ${ink}>
+      <path d="M30 22q-15-1-13 12t17 11M70 22q15-1 13 12t-17 11" fill="none" stroke-width="5"/>
+      <path d="M30 22q-15-1-13 12t17 11M70 22q15-1 13 12t-17 11" fill="none" stroke="#e9a512" stroke-width="2"/>
+      <path d="M27 12h46v14q0 28-23 33Q27 54 27 26Z" fill="#f3b71b"/>
+      <path d="M33 16q0 24 13 36" fill="none" stroke="#fff4b8" stroke-width="3"/>
+      <path d="M62 16q1 25-10 37" fill="none" stroke="#c07a0a" stroke-width="3"/>
+      <path d="M50 22l3.5 7 7.5 1-5.5 5 1.5 7.5L50 39l-7 3.5 1.5-7.5-5.5-5 7.5-1Z" fill="#fff"/>
+      <path d="M45 59h10l2 13H43Z" fill="#d9910b"/>
+      <path d="M31 72h38l2 14H29Z" fill="#5a3a22"/><path d="M38 76h24v5H38Z" fill="#f3b71b" stroke-width="1.4"/></g>` },
   mic: { name: 'מיקרופון', effect: 'wave', desc: 'גל קול שמפיל כל מה שבדרך', reel: true,
     svg: `<g transform="rotate(-4 50 50)" stroke="#100c10" stroke-width="2.5" ${ink}>
       <path d="M30 23C29-2 69-6 69 23L66 37H33Z" fill="#0c080c"/>

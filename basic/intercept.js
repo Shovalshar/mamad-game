@@ -4,6 +4,7 @@ import { SKYLINE, WEAPONS, weaponSvg, svgImage, watchDpr } from './art.js';
 import { mulberry32 } from './daily.js';
 
 const OL = '#1d1a1e';
+const HIT = 20; // health lost per hit, out of 100
 
 export function createIntercept(cv, hooks) {
   const ctx = cv.getContext('2d');
@@ -89,25 +90,30 @@ export function createIntercept(cv, hooks) {
       paint(g, 'M-2 88h2v8Z', '#b9bcc5', null);
       paint(g, 'M-1 67h2v7h-2Z', '#fff', '#151018', 1);
     } else {
-      const cluster = kind === 'cluster';
-      paint(g, 'M-10 20L-16 26Q-19 28-17 3l3 13 5 2M10 20l6 6q3 2 1-23l-3 13-5 2', '#c3bdc6');
-      paint(g, 'M-10 4Q0 0 10 3L12 70Q10 85 0 99Q-11 83-12 70Z', cluster ? '#efb5ac' : '#dedadc');
-      paint(g, 'M-9 5l-2 62 2 10L0 96-7 68-6 5Z', '#fff8f0', null);
-      paint(g, 'M6 4L4 75 0 97Q9 83 11 70L9 4Z', cluster ? '#b37176' : '#a59fa8', null);
+      const cluster = kind === 'cluster', man = kind === 'maneuver';
+      paint(g, 'M-10 20L-16 26Q-19 28-17 3l3 13 5 2M10 20l6 6q3 2 1-23l-3 13-5 2', man ? '#4d5a3c' : '#c3bdc6');
+      if (man) paint(g, 'M-10 66l-7-8v12l7 6M10 66l7-8v12l-7 6', '#4d5a3c'); // canards: it steers
+      paint(g, 'M-10 4Q0 0 10 3L12 70Q10 85 0 99Q-11 83-12 70Z', cluster ? '#efb5ac' : man ? '#7d8c61' : '#dedadc');
+      paint(g, 'M-9 5l-2 62 2 10L0 96-7 68-6 5Z', man ? '#a7b48a' : '#fff8f0', null);
+      paint(g, 'M6 4L4 75 0 97Q9 83 11 70L9 4Z', cluster ? '#b37176' : man ? '#4f5a3d' : '#a59fa8', null);
       paint(g, 'M-10 5Q0 3 10 4V2Q0 0-10 3Z', '#090911');
       paint(g, 'M0 8L-3 26Q0 30 3 26Z', '#c1b9ba', '#141119', 1.4);
-      paint(g, 'M-12 59q12 6 24 0v4q-12 6-24 0ZM-12 70q12 7 24 0l-1 4q-10 7-22 0Z', cluster ? '#de3b2b' : '#efc33e', '#171217', 1.65);
+      paint(g, 'M-12 59q12 6 24 0v4q-12 6-24 0ZM-12 70q12 7 24 0l-1 4q-10 7-22 0Z', cluster || man ? '#de3b2b' : '#efc33e', '#171217', 1.65);
       paint(g, 'M-9 48h4m-4 3h4m-4 3h4m-4 3h4', null, '#dc3427', 1.4);
     }
     return { c, w, h };
   }
+  // A delta-wing UAV seen from above, nose right, with a pusher propeller at the tail.
   function droneSprite() {
-    const c = document.createElement('canvas'), s = 34 * k;
+    const c = document.createElement('canvas'), s = 46 * k;
     c.width = c.height = Math.ceil(s * dpr);
-    const g = c.getContext('2d'); g.scale(dpr, dpr); g.translate(s / 2, s / 2);
-    g.lineWidth = 2 * k; g.strokeStyle = OL; g.lineJoin = 'round';
-    g.fillStyle = '#c2c6bd'; g.beginPath(); g.moveTo(14 * k, 0); g.lineTo(-12 * k, -14 * k); g.lineTo(-8 * k, 0); g.lineTo(-12 * k, 14 * k); g.closePath(); g.fill(); g.stroke();
-    g.fillStyle = '#8e9488'; g.beginPath(); g.moveTo(14 * k, 0); g.lineTo(-6 * k, -3 * k); g.lineTo(-6 * k, 3 * k); g.closePath(); g.fill(); g.stroke();
+    const g = c.getContext('2d'); g.scale(c.width / 50, c.height / 50); g.translate(25, 25); g.lineJoin = 'round';
+    paint(g, 'M14 0L-11-20-14-19-9 0-14 19-11 20Z', '#c9c5b2', OL, 2);
+    paint(g, 'M-11-20l-4-2m4 24 0 0M-11 20l-4 2', null, OL, 2);
+    paint(g, 'M12-1L-10-17-9-6Z', '#e6e2cf', null);
+    paint(g, 'M20 0Q17-3 4-3H-13V3H4Q17 3 20 0Z', '#8e8b7c', OL, 1.8);
+    paint(g, 'M8-2l-1 4', null, '#de3b2b', 1.6);
+    g.globalAlpha = .45; paint(g, 'M-16-8Q-19 0-16 8Q-13 0-16-8Z', '#3a3a3a', null); g.globalAlpha = 1;
     return { c, w: s, h: s };
   }
   function blastSprite() {
@@ -148,6 +154,7 @@ export function createIntercept(cv, hooks) {
       launcher: launcherSprite(),
       rocket: missileSprite('rocket', 60),
       cluster: missileSprite('cluster', 70),
+      maneuver: missileSprite('maneuver', 62),
       drone: droneSprite(),
       shot: missileSprite('shot', 62),
     };
@@ -162,7 +169,7 @@ export function createIntercept(cv, hooks) {
   // ---------- game state ----------
   const fresh = () => ({ wave: 0, score: 0, kills: 0, health: 100, missiles: [], shots: [], blasts: [], parts: [], smoke: [], fires: [], rings: [],
     plan: [], next: 0, playT: 0, cool: 0, phase: 'siren', phaseT: 0, time: 0, dur: 30, shake: 0, flash: 0, flashC: '255,120,60', banner: '', sub: '',
-    special: null, overT: 0, shield: 0, auto: 0, autoT: 0, slow: 0, slowF: 1, hold: 0, holdUntil: 0, lastSec: -1, log: [] });
+    special: null, encore: 0, bannerT: 0, overT: 0, shield: 0, auto: 0, autoT: 0, slow: 0, slowF: 1, hold: 0, holdUntil: 0, lastSec: -1, log: [] });
 
   function startWave(n) {
     st.wave = n;
@@ -179,32 +186,50 @@ export function createIntercept(cv, hooks) {
 
   // The whole stage's launches, in stage time from the end of the siren: when, what, from and to where
   // (as fractions of the sky). Planned up front, so the frame rate never changes what falls.
-  // Steep from stage 1: about a third more launches every stage (more after 4), drones from stage 1,
-  // clusters from 2, and rockets that speed up sharply after stage 4.
+  // Steep from stage 1: about a third more launches every stage (more after 4), drones (UAVs) from stage 1,
+  // clusters from 2, maneuvering missiles from 3, and rockets that speed up sharply after stage 4.
+  // A UAV crosses the sky before it dives, so none is sent in a stage's last seconds.
   function planWave(n, dur, r) {
-    const every = Math.max(0.16, 1.2 * 0.74 ** (n - 1) * 0.9 ** Math.max(0, n - 4)), plan = [];
-    const pDrone = Math.min(0.35, 0.1 + n * 0.03), pCluster = n >= 2 ? Math.min(0.4, n * 0.04) : 0;
+    // Stage 1 is a little sparser: with five hits, a first-timer should still see stage 2.
+    const every = n === 1 ? 1.45 : Math.max(0.16, 1.2 * 0.74 ** (n - 1) * 0.9 ** Math.max(0, n - 4)), plan = [];
+    const pDrone = Math.min(0.3, 0.1 + n * 0.03), pCluster = n >= 2 ? Math.min(0.35, n * 0.05) : 0;
+    const pMan = n >= 3 ? Math.min(0.3, (n - 2) * 0.08) : 0;
     for (let at = 0.4; at < dur; at += every * (0.6 + r() * 0.8)) {
-      const kind = r() < pDrone ? 'drone' : r() < pCluster ? 'cluster' : 'rocket';
+      let kind = r() < pDrone ? 'drone' : r() < pCluster ? 'cluster' : r() < pMan ? 'maneuver' : 'rocket';
+      if (kind === 'drone' && at > dur - 7) kind = 'rocket';
       plan.push({ at, kind, tx: r(), sx: r(), v: r(), t: r() * 6, split: r(), seed: Math.floor(r() * 4294967296) });
     }
     return plan;
   }
   const across = (f) => 20 * k + f * (W - 40 * k);
-  // A cluster's three rockets use their own stream (seeded in the plan), so whether it was shot down
-  // first never shifts anything else.
+  // A cluster's rockets and a maneuvering missile's turns use their own stream (seeded in the plan), so
+  // whether it was shot down first never shifts anything else.
+  const streamFor = (seed) => rngFor ? mulberry32(seed) : Math.random;
+  function aimAt(m, tx, speed) {
+    const dx = tx - m.x, dy = ground - m.y, d = Math.hypot(dx, dy) || 1;
+    m.vx = (dx / d) * speed; m.vy = (dy / d) * speed;
+  }
   function launch(p, x0, y0, sub) {
     const n = st.wave, kind = p.kind;
     const tx = across(p.tx), sx = x0 ?? across(p.sx), sy = y0 ?? -20 * k;
-    const speed = (kind === 'drone' ? 34 + n * 3 : Math.min(210, 54 + n * 6 + Math.max(0, n - 4) * 32 + p.v * 16)) * k;
-    const dx = tx - sx, dy = ground - sy, d = Math.hypot(dx, dy);
-    const split = kind === 'cluster' ? ground * (0.3 + p.split * 0.2) : null;
-    st.missiles.push({ kind, x: sx, y: sy, vx: (dx / d) * speed, vy: (dy / d) * speed, t: p.t, split, seed: p.seed, puffT: 0 });
     if (!sub && st.log.length < 400) st.log.push([st.wave, kind, +p.at.toFixed(4), +p.sx.toFixed(4), +p.tx.toFixed(4)]);
+    // A UAV comes in from a side, flies level until it is over its target, then dives.
+    if (kind === 'drone') {
+      const left = p.sx < 0.5, speed = (40 + n * 4) * k;
+      st.missiles.push({ kind, x: left ? -20 * k : W + 20 * k, y: ground * (0.08 + p.v * 0.22), vx: (left ? 1 : -1) * speed, vy: 0, tx, speed, t: p.t, puffT: 0 });
+      return;
+    }
+    const speed = Math.min(210, 54 + n * 6 + Math.max(0, n - 4) * 32 + p.v * 16) * k * (kind === 'maneuver' ? 1.1 : 1);
+    const m = { kind, x: sx, y: sy, vx: 0, vy: 0, speed, t: p.t, seed: p.seed, puffT: 0 };
+    // Clusters split high up, early enough that catching one whole takes a quick eye.
+    if (kind === 'cluster') m.split = ground * (0.14 + p.split * 0.14);
+    if (kind === 'maneuver') { m.turns = [ground * (0.25 + p.split * 0.1), ground * (0.5 + p.split * 0.1)]; m.rng = streamFor(p.seed); }
+    aimAt(m, tx, speed);
+    st.missiles.push(m);
   }
   function splitCluster(m) {
-    const r = rngFor ? mulberry32(m.seed) : Math.random;
-    for (let i = 0; i < 3; i++) launch({ kind: 'rocket', tx: r(), v: r(), t: r() * 6 }, m.x, m.y, true);
+    const r = streamFor(m.seed);
+    for (let i = 0, n = st.wave >= 4 ? 4 : 3; i < n; i++) launch({ kind: 'rocket', tx: r(), v: r(), t: r() * 6 }, m.x, m.y, true);
   }
 
   function boomAt(x, y, r, chain, byWeapon, spent) {
@@ -217,7 +242,7 @@ export function createIntercept(cv, hooks) {
   function kill(m, byWeapon, byChain) {
     if (m.dead) return;
     m.dead = true;
-    const pts = m.kind === 'drone' ? 25 : m.kind === 'cluster' ? 20 : 10;
+    const pts = { drone: 25, cluster: 20, maneuver: 30 }[m.kind] || 10;
     st.score += pts * st.wave;
     st.kills++;
     for (let i = 0; i < 8; i++) st.parts.push({ x: m.x, y: m.y, vx: (Math.random() - 0.5) * 200 * k, vy: (Math.random() - 0.7) * 200 * k, t: 0, life: 0.5 + Math.random() * 0.4, c: Math.random() < 0.5 ? '#ffd23f' : '#f08a24' });
@@ -225,8 +250,9 @@ export function createIntercept(cv, hooks) {
     hooks.onKill?.(m.kind, st.kills, !!byWeapon);
     hooks.onScore?.(st.score, st);
   }
+  // The city takes five hits (HIT each); a cleared stage repairs one.
   function impact(m) {
-    st.health = Math.max(0, st.health - (m.kind === 'drone' ? 14 : m.kind === 'cluster' ? 12 : 10) - Math.max(0, st.wave - 4) * 3);
+    st.health = Math.max(0, st.health - HIT);
     st.shake = 14; st.flash = 0.35; st.flashC = '255,120,60';
     boomAt(m.x, ground, 34 * k, true);
     if (st.fires.length > 9) st.fires.shift();
@@ -240,6 +266,12 @@ export function createIntercept(cv, hooks) {
   function applyWeapon(effect) {
     const w = WEAPONS[weaponId];
     if (effect === 'sweep') { st.missiles.forEach((m) => kill(m, true)); st.flash = 0.6; st.flashC = '255,240,170'; st.shake = 16; st.hold = 1.5; st.holdUntil = st.playT + 1.5; }
+    // Total victory: the sky clears, the banner goes up, and the next barrage is already on its way.
+    if (effect === 'victory') {
+      st.missiles.forEach((m) => kill(m, true)); st.flash = 0.6; st.flashC = '190,240,150'; st.shake = 12;
+      st.hold = 2.5; st.holdUntil = st.playT + 2.5; st.encore = 2.7;
+      if (st.phase === 'play') { st.banner = 'ניצחון מוחלט'; st.sub = ''; st.bannerT = 2.2; }
+    }
     if (effect === 'wave') { st.rings.push({ r: 0, t: 0 }); st.hold = 3; st.holdUntil = st.playT + 3; st.shake = 8; }
     if (effect === 'shield') st.shield = 8;
     if (effect === 'auto') { st.auto = 6; st.autoT = 0; }
@@ -286,11 +318,16 @@ export function createIntercept(cv, hooks) {
         st.phase = 'between'; st.phaseT = 2.8;
         const bonus = Math.round(st.health * st.wave / 2);
         st.score += bonus;
-        st.health = Math.min(100, st.health + 15);
+        st.health = Math.min(100, st.health + HIT);
         st.banner = 'הותר לצאת מהממ״ד'; st.sub = `בונוס \u2066+${bonus}\u2069`; // isolate keeps the plus before the number in RTL
         hooks.onWaveClear?.(st.wave, bonus);
         hooks.onScore?.(st.score, st);
       }
+    }
+    if (st.bannerT > 0 && (st.bannerT -= dt) <= 0 && st.phase === 'play') st.banner = '';
+    if (st.encore > 0 && (st.encore -= dt) <= 0 && st.phase === 'play') {
+      for (let i = 0; i < 3; i++) launch({ kind: 'rocket', tx: Math.random(), sx: Math.random(), v: Math.random(), t: Math.random() * 6 }, null, null, true);
+      hooks.onEncore?.();
     }
     if (st.auto > 0) {
       st.auto -= dt; st.autoT -= dt;
@@ -305,7 +342,14 @@ export function createIntercept(cv, hooks) {
     for (const m of st.missiles) {
       m.t += mdt;
       m.x += m.vx * mdt; m.y += m.vy * mdt;
-      if (m.kind === 'drone') m.x += Math.sin(m.t * 3) * 30 * k * mdt;
+      if (m.kind === 'drone' && !m.dive) {
+        m.y += Math.sin(m.t * 3) * 10 * k * mdt;
+        if (m.vx > 0 ? m.x >= m.tx : m.x <= m.tx) { m.dive = true; aimAt(m, m.tx, m.speed * 1.8); }
+      }
+      if (m.turns?.length && m.y > m.turns[0]) {
+        m.turns.shift(); aimAt(m, across(m.rng()), m.speed);
+        st.smoke.push({ x: m.x, y: m.y, r: 9 * k, t: 0, life: 0.6, c: '255,255,255' });
+      }
       m.puffT -= mdt;
       if (m.kind !== 'drone' && m.puffT <= 0 && st.smoke.length < 140) { m.puffT = 0.07; st.smoke.push({ x: m.x - m.vx * 0.06, y: m.y - m.vy * 0.06, r: 3 * k, t: 0, life: 0.9, c: '235,235,235' }); }
       if (m.split && m.y > m.split) {
@@ -521,7 +565,7 @@ export function createIntercept(cv, hooks) {
     // A surprise from outside the game (a campaign night): a weapon's effect without the weapon, or health.
     boost(effect) {
       if (!st || st.phase === 'over') return false;
-      if (effect === 'heal') st.health = Math.min(100, st.health + 20);
+      if (effect === 'heal') st.health = Math.min(100, st.health + HIT);
       if (effect === 'shield') st.shield = 8;
       if (effect === 'slow') { st.slow = 4; st.slowF = 0.4; }
       return true;
@@ -530,7 +574,7 @@ export function createIntercept(cv, hooks) {
     get paused() { return !raf; },
     // Kills the weapon should cost at the current stage: the sky fills faster every stage, so a fixed
     // price would make it nearly free later on.
-    get weaponNeed() { return 10 + 6 * Math.max(0, (st?.wave || 1) - 1); },
+    get weaponNeed() { return 20 + 8 * Math.max(0, (st?.wave || 1) - 1); },
     get state() { return st; },
   };
 }

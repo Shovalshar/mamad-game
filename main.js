@@ -509,7 +509,7 @@ function armSurprise() {
 function surpriseFits(s) {
   const p = surprise.game === 'puzzle';
   if (s.fx === 'drain') return p ? pCharge > 0 : iCharge > 0;
-  if (s.fx === 'fill') return p ? pCharge < P_NEED : iCharge < iNeed();
+  if (s.fx === 'fill') return p ? pCharge < P_NEED : !iReady();
   if (s.fx === 'live') return !puzzle.state.mult && !puzzle.state.dbl;
   if (s.fx === 'heal') return inter.state.health < 100;
   if (s.fx === 'fine') return save.coins >= 10;
@@ -520,7 +520,7 @@ function fireSurprise() {
   surprise = null;
   if (['shuffle', 'live', 'clearCenter'].includes(s.fx)) puzzle.useAbility(s.fx);
   if (s.fx === 'drain') { if (game === 'puzzle') pCharge = 0; else iCharge = 0; }
-  if (s.fx === 'fill') { if (game === 'puzzle') pCharge = P_NEED; else iCharge = iNeed(); }
+  if (s.fx === 'fill') { if (game === 'puzzle') pCharge = P_NEED; else iCharge = 1; }
   if (['heal', 'shield', 'slow'].includes(s.fx)) inter.boost(s.fx);
   if (s.fx === 'fine') addCoins(-10);
   if (game === 'puzzle') { paintPower(); status(puzzle.state); } else { paintIPower(); paintHp(inter.state.health); }
@@ -781,17 +781,20 @@ function pausePuzzle() {
 $('pResume').addEventListener('click', () => { audio.ui(); $('pPause').hidden = true; puzzle.resume(); paintLocks(); });
 
 // ---------- interception ----------
-// Kills the weapon needs: grows with the stage (intercept.js), so later stages can't be swept nonstop.
+// Kills the weapon needs grow with the stage (intercept.js), so later stages can't be swept nonstop.
+// iCharge is the meter's fraction (0..1): each kill adds its share at the current stage's price, so a new
+// stage makes the rest slower to fill but never takes back what was earned.
 const iNeed = () => inter.weaponNeed;
+const iReady = () => iCharge >= 1 - 1e-9;
 let iCharge = 0, lastHitSay = 0;
-$('iHp').innerHTML = '<i></i>'.repeat(10);
+$('iHp').innerHTML = '<i></i>'.repeat(5);
 function paintHp(h) {
-  const on = Math.ceil(h / 10);
+  const on = Math.ceil(h / 20);
   [...$('iHp').children].forEach((el, i) => el.classList.toggle('off', i >= on));
 }
 function paintIPower() {
-  $('iMeter').style.width = (Math.min(1, iCharge / iNeed())) * 100 + '%';
-  $('iPower').classList.toggle('ready', iCharge >= iNeed());
+  $('iMeter').style.width = Math.min(1, iCharge) * 100 + '%';
+  $('iPower').classList.toggle('ready', iReady());
 }
 const inter = createIntercept($('iCanvas'), {
   onWave: (n) => { audio.siren(2.2); vibrate([200, 100, 200]); $('iLvl').textContent = n; paintIPower(); const c = me(); duet('i', n === 1 ? 'start' : 'wave', n === 1 ? 0.5 : 0.35, 'shock') || say('i', n === 1 ? c.lines.start : c.lines.wave, 'shock', 2400); },
@@ -803,7 +806,7 @@ const inter = createIntercept($('iCanvas'), {
   onShot: () => { audio.launch(); if (!save.hintI) { save.hintI = true; persist(); $('iCoach').hidden = true; } },
   onBlast: () => audio.boom(false),
   // weapon kills pay coins but don't recharge the weapon
-  onKill: (kind, kills, byWeapon) => { if (!byWeapon) { audio.pick(); iCharge = Math.min(iNeed(), iCharge + 1); paintIPower(); } if (kills % 3 === 0) addCoins(1); },
+  onKill: (kind, kills, byWeapon) => { if (!byWeapon) { audio.pick(); iCharge = Math.min(1, iCharge + 1 / iNeed()); paintIPower(); } if (kills % 3 === 0) addCoins(1); },
   onHit: (h) => {
     audio.boom(true); vibrate(80); paintHp(h);
     const hp = $('iHp'); hp.classList.remove('hit'); void hp.offsetWidth; hp.classList.add('hit');
@@ -813,6 +816,7 @@ const inter = createIntercept($('iCanvas'), {
   onWaveClear: (n) => { audio.waveClear(); duet('i', 'clear', 0.3) || say('i', pick(me().lines.clear), 'happy'); addCoins(2 + n); paintHp(inter.state.health); },
   onScore: (s) => { $('iScore').textContent = s; if (s > save.bestI) { save.bestI = s; persist(); } dailyScore(s); campScore(s); },
   onCoins: (n) => addCoins(n),
+  onEncore: () => { if (weapon().after) say('i', weapon().after, 'shock', 2200); },
   onWeaponHit: () => { audio.boom(true); vibrate([30, 40, 60]); shakeStage('iStage'); },
   onOver: (score, wave) => {
     audio.gameOver();
@@ -831,10 +835,10 @@ const inter = createIntercept($('iCanvas'), {
 });
 $('iPower').addEventListener('click', () => {
   if (inter.paused || !$('iPause').hidden || !$('iOver').hidden) return;
-  if (iCharge < iNeed()) { audio.invalid(); say('i', `עוד ${many(iNeed() - iCharge, 'יירוט אחד', 'יירוטים')} ל״${weapon().name}״`, 'idle', 1400, ''); return; }
+  if (!iReady()) { audio.invalid(); say('i', `עוד ${many(Math.ceil((1 - iCharge) * iNeed() - 1e-6), 'יירוט אחד', 'יירוטים')} ל״${weapon().name}״`, 'idle', 1400, ''); return; }
   if (inter.paused || !inter.useWeapon()) return;
   iCharge = 0; audio.ability(); vibrate([20, 30, 20]);
-  say('i', me().lines.ability, 'ability');
+  say('i', me().lines.weapon || me().lines.ability, 'ability');
   paintIPower();
 });
 function pauseIntercept() {
@@ -858,8 +862,8 @@ function startIntercept(r = { daily: false }) {
   $('iWIcon').innerHTML = weaponSvg(c.weapon);
   $('iWName').textContent = w.name;
   inter.start(c.weapon, run.daily ? { rngFor: (stage) => rngFor(run.date, 'i' + stage) }
-    : run.camp ? { wave: NIGHTS[run.night].wave, health: run.mod === 'crowded' ? 70 : 0 } : {});
-  iCharge = run.mod === 'charged' ? iNeed() : 0; paintIPower(); paintCoins();
+    : run.camp ? { wave: NIGHTS[run.night].wave, health: run.mod === 'crowded' ? 60 : 0 } : {});
+  iCharge = run.mod === 'charged' ? 1 : 0; paintIPower(); paintCoins();
   paintHp(inter.state.health);
   paintLocks();
 }

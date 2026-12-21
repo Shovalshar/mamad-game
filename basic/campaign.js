@@ -27,7 +27,7 @@ export const MODS = {
   charged: { name: 'מתחילים עם יכולת מלאה', good: true,
     what: { puzzle: 'היכולת מלאה כבר מהמהלך הראשון', intercept: 'הנשק המיוחד טעון כבר מההתחלה' } },
   crowded: { name: 'ממ״ד צפוף', good: false,
-    what: { puzzle: '6 לבנים של שכנים כבר על הלוח', intercept: 'העיר מתחילה פגועה: 70 בריאות' } },
+    what: { puzzle: '6 לבנים של שכנים כבר על הלוח', intercept: 'העיר מתחילה פגועה: עומדת רק ב־3 פגיעות' } },
 };
 
 // who: a character id. The last dilemma before the Iran night is always the same one.
@@ -101,7 +101,7 @@ export const SURPRISES = {
     { who: 'anchor', line: 'אנחנו בשידור חי! טילים, לאט בבקשה, בשביל המצלמה', fx: 'slow', what: 'הטילים מאטים לכמה שניות' },
     { who: 'dovra', line: 'הודעה רשמית: אין שינוי בהנחיות', fx: 'none', what: 'לא קרה כלום. כרגיל' },
     { who: 'general', line: 'פרשנו כיפה מעל הבית. זמנית. כמו הכל', fx: 'shield', what: 'העיר מוגנת ל־8 שניות' },
-    { who: 'savta', line: 'מרק לכל מי שמיירט!', fx: 'heal', what: 'העיר מתחזקת: +20' },
+    { who: 'savta', line: 'מרק לכל מי שמיירט!', fx: 'heal', what: 'העיר מתחזקת: עומדת בעוד פגיעה' },
     { who: 'vaad', line: 'מי ירה מהגג בלי אישור ועד?', fx: 'fine', what: 'קנס של 10 מטבעות' },
   ],
   // The missile night always gets this one.
