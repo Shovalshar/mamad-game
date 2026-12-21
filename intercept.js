@@ -501,7 +501,7 @@ export function createIntercept(cv, hooks) {
       setWeapon(weapon);
       rngFor = opts.rngFor || null;
       resize(); lastBox = stageEl.clientWidth + 'x' + stageEl.clientHeight;
-      st = fresh(); last = performance.now(); startWave(1); hooks.onScore?.(0, st);
+      st = fresh(); if (opts.health) st.health = opts.health; last = performance.now(); startWave(opts.wave || 1); hooks.onScore?.(0, st);
       if (!raf) raf = requestAnimationFrame(frame);
     },
     stop() { cancelAnimationFrame(raf); raf = 0; },

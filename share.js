@@ -14,13 +14,16 @@ export const GAMES = {
     lines: ['נגמר המקום בממ״ד. השכנים הגיעו ראשונים', 'לבנים של קבלן מנוסה. בלי היתר בנייה', 'הממ״ד מסודר יותר מהמדינה'] },
   intercept: { name: 'כיפת ממ״ד', top: '#f0604c', bottom: '#e0412f', bands: [300, 1200],
     lines: ['אחוזי היירוט יפורסמו אחרי בדיקה', 'יירוט יפה. הדובר כבר אומר 100%', 'בכיפת ברזל ביקשו ממני טיפים'] },
+  // The campaign card shows its own title (campaign.js title) instead of these.
+  campaign: { name: '5 לילות בממ״ד', top: '#3d4f8f', bottom: '#28366b', bands: [2000, 5000], lines: ['', '', ''] },
 };
 export const band = (game, score) => GAMES[game].bands.filter((b) => score >= b).length;
 // The character's own words for the band: the game-over line, a clear line, the combo line.
 const quoteOf = (c, b) => [c.lines.over, c.lines.clear[0], c.lines.combo][b];
 
 const points = (n) => (n === 1 ? 'נקודה אחת' : `${n.toLocaleString('en-US')} נקודות`);
-export function shareText({ game, score, daily }) {
+export function shareText({ game, score, daily, title }) {
+  if (game === 'campaign') return `${GAMES.campaign.name}: ${title}. ${points(score)}. נסו לשרוד`;
   const tag = daily ? ` באתגר היומי #${daily.n}${daily.counted ? '' : ' (לא נספר)'}` : '';
   return `${GAMES[game].name}: ${points(score)}${tag}. נסו לעקוף`;
 }
@@ -96,7 +99,7 @@ function crown(g, x, y, s) {
 }
 const sized = (svg, w, h) => svg.replace('<svg ', `<svg width="${w}" height="${h}" `);
 
-export async function renderCard({ game, score, best, record, char, daily }) {
+export async function renderCard({ game, score, best, record, char, daily, title, tag: extra }) {
   const G = GAMES[game], b = band(game, score);
   const mood = b === 0 && !record ? 'sad' : 'happy';
   const [skyImg, heroImg] = await Promise.all([
@@ -133,8 +136,8 @@ export async function renderCard({ game, score, best, record, char, daily }) {
   panel(g, (W - pw) / 2, 330, pw, 116, 58, grad(g, 330, 446, [[0, G.top], [1, G.bottom]]), 10);
   outlined(g, G.name, W / 2, 390, { size: 76 });
   let y = 446;
-  if (daily) {
-    const tag = `אתגר יומי #${daily.n} · ${daily.label}${daily.counted ? '' : ' · לא נספר'}`;
+  if (daily || extra) {
+    const tag = extra || `אתגר יומי #${daily.n} · ${daily.label}${daily.counted ? '' : ' · לא נספר'}`;
     setFont(g, 800, 46, BODY);
     pw = g.measureText(tag).width + 70;
     panel(g, (W - pw) / 2, 476, pw, 76, 38, grad(g, 476, 552, [[0, '#2d7a80'], [1, '#1f5a5f']]), 7, 6);
@@ -144,7 +147,7 @@ export async function renderCard({ game, score, best, record, char, daily }) {
 
   // the score card sits on a fixed baseline; the character fills the room above it
   const max = 860;
-  const line = block(g, G.lines[b], 800, 64, BODY, max);
+  const line = block(g, title || G.lines[b], 800, 64, BODY, max);
   const quote = quoteOf(char, b), rtl = HEB.test(quote);
   g.direction = rtl ? 'rtl' : 'ltr';
   const q = block(g, rtl ? `״${quote}״` : `“${quote}”`, 600, 44, BODY, max);

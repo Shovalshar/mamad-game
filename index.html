@@ -49,7 +49,10 @@
     <div class="menu">
       <button class="btn btn-orange" id="goPuzzle" type="button"><b>פאזל לבנים</b><small><span class="crown" aria-hidden="true"></span><span id="bestP">0</span></small></button>
       <button class="btn btn-red" id="goIntercept" type="button"><b>כיפת ממ״ד</b><small><span class="crown" aria-hidden="true"></span><span id="bestI">0</span></small></button>
-      <button class="btn btn-gold" id="goDaily" type="button"><b>אתגר יומי</b><small id="dailyBadge"></small></button>
+      <div class="menu-row">
+        <button class="btn btn-gold half" id="goDaily" type="button"><b>אתגר יומי</b><small id="dailyBadge"></small></button>
+        <button class="btn btn-night half" id="goCamp" type="button"><b>5 לילות</b><small id="campBadge"></small></button>
+      </div>
       <button class="btn btn-teal" id="goChars" type="button"><b>דמויות ונשקים</b></button>
     </div>
   </section>
@@ -91,6 +94,16 @@
       <p class="daily-next">אתגר חדש בעוד <b id="dCount" dir="ltr">00:00:00</b></p>
       <button class="btn btn-green" id="dPlay" type="button"><b id="dPlayLabel">לשחק</b></button>
     </div>
+  </section>
+
+  <section id="camp" class="screen" hidden>
+    <div class="topbar">
+      <button class="chip" data-back type="button">חזרה</button>
+      <div class="purse"><span class="coin" aria-hidden="true"></span><b id="coinsCamp">0</b></div>
+    </div>
+    <h2 class="screen-title">5 לילות בממ״ד</h2>
+    <div class="daily-hero"><div class="daily-art" id="cArt"></div></div>
+    <div class="camp-card" id="cBody" aria-live="polite"></div>
   </section>
 
   <section id="puzzle" class="screen game" hidden>

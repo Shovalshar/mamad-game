@@ -5,6 +5,7 @@ import { createIntercept } from './intercept.js';
 import { SKYLINE, HOUSE, EARTH_TILE, WEAPONS, weaponSvg } from './art.js';
 import { today, dayNumber, gameOf, shortDate, msToNext, countdown, rngFor, streakNow, claim, parseDay } from './daily.js';
 import { GAMES, renderCard, shareCard } from './share.js';
+import { NIGHTS, MODS, parse as parseCamp, fresh as freshCamp, endNight, choose, dilemmaById, pickedOption, title as campTitle } from './campaign.js';
 
 const $ = (id) => document.getElementById(id);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -23,6 +24,7 @@ function loadSave() {
     sel: store.get('sel', 'savta'),
     bestP: count(store.get('bestP', 0)),
     bestI: count(store.get('bestI', 0)),
+    bestC: count(store.get('bestC', 0)),
     music: store.get('music', true) !== false,
     sfx: store.get('sfx', true) !== false,
     hintP: store.get('hintP', false) === true,
@@ -47,6 +49,12 @@ const save = loadSave();
 const readDay = () => parseDay(store.get('day', null));
 const writeDay = (d) => store.set('day', d);
 const persist = () => Object.entries(save).forEach(([k, v]) => store.set(k, v));
+// Another tab changed the save: take its values, so a stale copy here never writes over them.
+window.addEventListener('storage', (e) => {
+  if (!e.key || !e.key.startsWith('mamad2-') || !Object.hasOwn(save, e.key.slice(7))) return;
+  Object.assign(save, loadSave());
+  paintCoins();
+}, { passive: true });
 const me = () => byId(save.sel);
 persist(); // writes back the migrated save once, so old ids are never refunded twice
 const weapon = (c = me()) => WEAPONS[c.weapon] || WEAPONS.interceptor;
@@ -69,7 +77,7 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 
 // ---------- shared UI ----------
 function paintCoins(bump) {
-  ['coinsHome', 'coinsChars', 'pCoins', 'iCoins'].forEach((id) => {
+  ['coinsHome', 'coinsChars', 'coinsCamp', 'pCoins', 'iCoins'].forEach((id) => {
     $(id).textContent = save.coins;
     if (bump) { const p = $(id).parentElement; p.classList.remove('bump'); void p.offsetWidth; p.classList.add('bump'); }
   });
@@ -99,8 +107,8 @@ function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
   }, ms);
 }
 
-const SCREENS = ['home', 'chars', 'daily', 'puzzle', 'intercept'];
-const THEME = { home: '#9fd8df', chars: '#143236', daily: '#9fd8df', puzzle: '#a8dde3', intercept: '#6b421f' };
+const SCREENS = ['home', 'chars', 'daily', 'camp', 'puzzle', 'intercept'];
+const THEME = { home: '#9fd8df', chars: '#143236', daily: '#9fd8df', camp: '#143236', puzzle: '#a8dde3', intercept: '#6b421f' };
 let current = 'home';
 function show(name) {
   if (current === 'puzzle' && name !== 'puzzle') puzzle.stop();
@@ -114,6 +122,7 @@ function show(name) {
   if (name === 'home') renderHome();
   if (name === 'chars') renderChars();
   if (name === 'daily') renderDaily();
+  if (name === 'camp') renderCamp();
 }
 document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => { audio.ui(); show('home'); }));
 
@@ -127,6 +136,7 @@ function renderHome() {
   $('bestI').textContent = save.bestI;
   paintCoins();
   paintDailyBadge();
+  paintCampBadge();
 }
 $('heroChar').addEventListener('click', () => { const c = me(); say('hero', pick([c.lines.start, ...c.lines.clear, c.lines.combo, c.lines.hit]), pick(['happy', 'happy', 'shock'])); });
 function paintToggles() {
@@ -139,6 +149,7 @@ $('goChars').addEventListener('click', () => { audio.ui(); viewing = save.sel; s
 $('goPuzzle').addEventListener('click', () => { audio.ui(); startPuzzle(); });
 $('goIntercept').addEventListener('click', () => { audio.ui(); startIntercept(); });
 $('goDaily').addEventListener('click', () => { audio.ui(); show('daily'); });
+$('goCamp').addEventListener('click', () => { audio.ui(); show('camp'); });
 
 // ---------- daily challenge ----------
 // run: what the current game counts as. A daily run is seeded by the Israeli date; only the day's first counts.
@@ -184,23 +195,30 @@ function dailyScore(s) {
 }
 // Play again: a daily run goes to the daily screen once its day is over, so it never claims the next day.
 function again(start) {
-  if (!run.daily) start();
+  if (run.camp) show('camp');
+  else if (!run.daily) start();
   else if (run.date === today()) startDaily();
   else show('daily');
 }
-const runLabel = (short) => `${short ? 'יומי' : 'אתגר יומי'} #${run.n}${run.counted ? '' : ' · לא נספר'}`;
+const nightLabel = () => `לילה ${run.night + 1} מתוך ${NIGHTS.length}` + (NIGHTS[run.night].mult ? ` · ניקוד כפול` : '');
+const runLabel = (short) => run.camp ? (short ? `לילה ${run.night + 1}/${NIGHTS.length}` + (NIGHTS[run.night].mult ? ' · x2' : '') : nightLabel())
+  : `${short ? 'יומי' : 'אתגר יומי'} #${run.n}${run.counted ? '' : ' · לא נספר'}`;
+// The game-over card in a campaign night: the night's tag, "to the morning" instead of another round, no share.
 function paintDailyTag(id) {
-  const el = $(id);
-  el.hidden = !run.daily;
+  const el = $(id), game = id[0] === 'p' ? 'p' : 'i';
+  el.hidden = !run.daily && !run.camp;
   if (run.daily) el.textContent = `אתגר יומי #${run.n} · ${run.counted ? 'נספר' : 'לא נספר'}`;
+  if (run.camp) el.textContent = nightLabel();
   el.classList.toggle('off', run.daily && !run.counted);
+  $(game + 'Again').textContent = run.camp ? 'לבוקר' : game === 'p' ? 'עוד סיבוב' : 'עוד סבב';
+  $(game + 'Share').hidden = !!run.camp;
 }
 
 // ---------- share ----------
 // The card is drawn when the game-over card shows; the button waits until the PNG is ready, so a tap
 // calls navigator.share straight away, inside the tap (iOS drops the share sheet after an await).
 const cards = {};
-const shareBtn = { puzzle: 'pShare', intercept: 'iShare' };
+const shareBtn = { puzzle: 'pShare', intercept: 'iShare', campaign: 'cShare' };
 function prepareCard(game, score, best, prevBest) {
   const btn = $(shareBtn[game]);
   const c = cards[game] = { info: { game, score, best, record: score > prevBest, char: me(),
@@ -228,6 +246,147 @@ $('pShare').addEventListener('click', () => onShare('puzzle'));
 $('iShare').addEventListener('click', () => onShare('intercept'));
 // The best before this game started: a game only sets a new record by beating it, not by tying it.
 const runBest = { puzzle: 0, intercept: 0 };
+
+// ---------- campaign: 5 nights ----------
+// Read fresh each time, like the daily record. A night in progress is closed with the score it reached
+// the next time the campaign screen opens, so leaving a bad night never replays it.
+const readCamp = () => parseCamp(store.get('camp', null));
+const writeCamp = (c) => store.set('camp', c);
+// A night belongs to the tab that started it. That tab keeps it alive; another tab only closes it
+// once it went quiet (the tab was closed or reloaded), or when the player asks to.
+const TAB = Math.random().toString(36).slice(2);
+const ALIVE_MS = 45000;
+const mine = (c) => c && c.stage === 'playing' && c.tab === TAB && c.night === run.night;
+function campScore(s) {
+  if (!run.camp) return;
+  const c = readCamp();
+  if (mine(c)) writeCamp({ ...c, live: s, at: Date.now() });
+}
+setInterval(() => {
+  if (!run.camp || (current !== 'puzzle' && current !== 'intercept')) return;
+  const c = readCamp();
+  if (mine(c)) writeCamp({ ...c, at: Date.now() });
+}, 15000);
+const campFail = () => {
+  $('cBody').innerHTML = `<p class="camp-result bad"><b>אי אפשר לשמור כאן</b><small>הדפדפן חוסם שמירה (אולי גלישה פרטית). בלי שמירה אין קמפיין.</small></p>
+    <button class="btn btn-ghost small" id="cBack" type="button">חזרה</button>`;
+  $('cBack').addEventListener('click', () => { audio.ui(); show('home'); });
+};
+const newCamp = () => { audio.ui(); if (writeCamp(freshCamp())) renderCamp(); else campFail(); };
+function paintCampBadge() {
+  const c = readCamp();
+  $('campBadge').textContent = !c || c.stage === 'over' ? 'חדש' : `לילה ${c.night + 1}/${NIGHTS.length}`;
+}
+const signed = (n) => ltr((n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n));
+const trustBar = (t) => `<div class="trust" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${t}" aria-label="אמון הבניין">
+  <small>אמון הבניין</small><span class="trust-bar"><i class="${t <= 25 ? 'low' : t >= 70 ? 'high' : ''}"></i></span><b>${t}</b></div>`;
+function renderCamp() {
+  paintCoins();
+  drawCamp();
+  $('cBody').querySelectorAll('.trust').forEach((el) => { el.querySelector('i').style.width = el.getAttribute('aria-valuenow') + '%'; });
+}
+function drawCamp() {
+  let c = readCamp();
+  const body = $('cBody'), art = $('cArt');
+  body.className = 'camp-card';
+  if (c && c.stage === 'playing') {
+    const elsewhere = c.tab !== undefined && c.tab !== TAB && Date.now() - (c.at || 0) < ALIVE_MS;
+    if (elsewhere) {
+      art.innerHTML = svgChar(me(), 'shock');
+      body.innerHTML = `<p class="camp-night"><small>לילה ${c.night + 1} מתוך ${NIGHTS.length}</small><b>${NIGHTS[c.night].name}</b></p>
+        <p class="camp-note">הלילה הזה פתוח עכשיו בלשונית אחרת. אפשר לחזור אליה, או לסגור אותו כאן עם הניקוד שהגיע אליו.</p>
+        <button class="btn btn-red" id="cEnd" type="button"><b>לסגור את הלילה</b><small>${ltr((c.live || 0).toLocaleString('en-US'))}</small></button>`;
+      $('cEnd').addEventListener('click', () => {
+        audio.ui();
+        const cur = readCamp();
+        if (cur && cur.stage === 'playing' && cur.night === c.night) writeCamp({ ...cur, tab: TAB });
+        renderCamp();
+      });
+      return;
+    }
+    c = endNight(c, Number.isSafeInteger(c.live) && c.live >= 0 ? c.live : 0);
+    delete c.tab; delete c.at;
+    if (!writeCamp(c)) { campFail(); return; }
+  }
+  if (!c) {
+    art.innerHTML = svgChar(me(), 'happy');
+    body.innerHTML = `<p class="camp-lead">5 לילות. שני משחקים. בניין אחד שמסתכל עליך.</p>
+      <p class="camp-note">כל לילה הוא סבב בפאזל או בכיפת ממ״ד. בבוקר מגיעה דילמה מהשכנים, וכל בחירה משנה את אמון הבניין ואת הלילה הבא. אמון באפס? הודחת מוועד הבית.</p>
+      <button class="btn btn-green" id="cGo" type="button"><b>להתחיל</b></button>`;
+    $('cGo').addEventListener('click', newCamp);
+    return;
+  }
+  if (c.stage === 'ready') {
+    const n = NIGHTS[c.night], p = pickedOption(c.picked);
+    art.innerHTML = svgChar(me(), n.iran ? 'shock' : 'idle');
+    body.innerHTML = (p ? `<p class="camp-result">״${p.note}״<small>אמון ${signed(c.picked.delta ?? p.trust)}${p.coins ? ` · מטבעות ${signed(p.coins)}` : ''}</small></p>` : '') +
+      `<p class="camp-night${n.iran ? ' iran' : ''}"><small>לילה ${c.night + 1} מתוך ${NIGHTS.length}</small><b>${n.name}</b></p>
+      <p class="camp-note">${GAMES[n.game].name} · היעד ${ltr(n.target.toLocaleString('en-US'))} נקודות${n.mult ? ' · הניקוד כפול' : ''}${n.wave ? ' · מתחילים בשלב ' + n.wave : ''}</p>` +
+      (c.mod ? `<p class="camp-mod ${MODS[c.mod].good ? 'good' : 'bad'}">${MODS[c.mod].name}</p>` : '') +
+      trustBar(c.trust) +
+      `<button class="btn btn-red" id="cGo" type="button"><b>לצאת ללילה</b><small>${ltr(c.total.toLocaleString('en-US'))}</small></button>
+      <button class="btn btn-ghost small" id="cNew" type="button">להתחיל מחדש</button>`;
+    $('cGo').addEventListener('click', () => { audio.ui(); startCampNight(); });
+    $('cNew').addEventListener('click', newCamp);
+    return;
+  }
+  const l = c.last, ln = NIGHTS[l.night];
+  const result = `<p class="camp-result ${l.hit ? 'good' : 'bad'}"><b>${l.hit ? 'הבניין מרוצה' : 'השכנים מתלוננים בקבוצה'}</b>
+    <small>${ln.name}: ${ltr(l.pts.toLocaleString('en-US'))}${ln.mult ? ` (${ltr('x' + ln.mult)})` : ''} מתוך יעד ${ltr(ln.target.toLocaleString('en-US'))} · אמון ${signed(l.delta)}</small></p>`;
+  if (c.stage === 'morning') {
+    const d = dilemmaById(c.dilemma), who = byId(d.who);
+    art.innerHTML = svgChar(who, 'shock');
+    body.innerHTML = result + `<p class="camp-who">${who.name}</p><p class="camp-dilemma">${d.text}</p>` + trustBar(c.trust) +
+      `<div class="camp-choices"><button class="btn btn-orange small" id="cA" type="button">${d.a.label}</button>
+      <button class="btn btn-teal small" id="cB" type="button">${d.b.label}</button></div>`;
+    const short = (o) => o.coins < 0 && save.coins < -o.coins;
+    [['cA', d.a], ['cB', d.b]].forEach(([id, o]) => {
+      if (short(o)) { $(id).disabled = true; $(id).insertAdjacentHTML('beforeend', `<small>חסרים מטבעות</small>`); }
+    });
+    const pickSide = (side) => {
+      const cur = readCamp();
+      if (!cur || cur.stage !== 'morning' || cur.dilemma !== d.id) { renderCamp(); return; } // another tab already chose
+      if (short(d[side])) { renderCamp(); return; }
+      const next = choose(cur, side);
+      if (!writeCamp(next)) { campFail(); return; }
+      audio.ui(); addCoins(pickedOption(next.picked).coins || 0);
+      renderCamp();
+    };
+    $('cA').addEventListener('click', () => pickSide('a'));
+    $('cB').addEventListener('click', () => pickSide('b'));
+    return;
+  }
+  // over: the career card
+  const best = save.bestC, record = c.total > best;
+  if (c.total > save.bestC) { save.bestC = c.total; persist(); }
+  const t = campTitle(c), won = c.end === 'won';
+  art.innerHTML = svgChar(me(), won ? 'happy' : 'sad');
+  const p = pickedOption(c.picked); // fired by a morning choice, not by the night itself
+  body.innerHTML = (p ? `<p class="camp-result bad">״${p.note}״<small>אמון ${signed(c.picked.delta ?? p.trust)}</small></p>` : result) +
+    `<p class="camp-night ${won ? '' : 'iran'}"><small>${won ? 'סוף הקמפיין' : 'הודחת'}</small><b>${t}</b></p>` + trustBar(c.trust) +
+    `<p class="camp-note">ניקוד כולל ${ltr(c.total.toLocaleString('en-US'))}${record ? ' · שיא חדש!' : ` · שיא ${ltr(Math.max(best, c.total).toLocaleString('en-US'))}`}</p>
+    <div class="over-row"><button class="btn btn-teal small" id="cShare" type="button" disabled>שתפו</button>
+    <button class="btn btn-green small" id="cNew" type="button">קמפיין חדש</button></div>`;
+  $('cNew').addEventListener('click', newCamp);
+  $('cShare').addEventListener('click', () => onShare('campaign'));
+  const key = `${c.total}:${c.trust}:${c.scores.join(',')}:${me().id}`;
+  if (cards.campaign?.key === key && cards.campaign.ready) { $('cShare').disabled = false; return; }
+  const card = cards.campaign = { key, ready: false, blob: null,
+    info: { game: 'campaign', score: c.total, best: Math.max(best, c.total), record, char: me(), daily: null, title: t,
+      tag: `${many(c.scores.length, 'לילה אחד', 'לילות')} · אמון ${c.trust}` } };
+  renderCard(card.info).catch((e) => { console.warn('share card', e); return null; }).then((blob) => {
+    if (cards.campaign !== card) return;
+    card.blob = blob; card.ready = true;
+    if (current === 'camp' && $('cShare')) $('cShare').disabled = false;
+  });
+}
+function startCampNight() {
+  const c = readCamp();
+  if (!c || c.stage !== 'ready') { renderCamp(); return; }
+  if (!writeCamp({ ...c, stage: 'playing', live: 0, picked: null, tab: TAB, at: Date.now() })) { campFail(); return; }
+  const n = NIGHTS[c.night], r = { camp: true, daily: false, night: c.night, mod: c.mod };
+  if (n.game === 'puzzle') startPuzzle(r); else startIntercept(r);
+}
 
 // ---------- characters ----------
 let viewing = save.sel;
@@ -305,7 +464,7 @@ function status(st) {
   $('pStatus').textContent = puzzle.targeting ? 'בחר מקום על הלוח. נגיעה ביכולת מבטלת.'
     : st && st.mult > 0 ? `לייב: ניקוד כפול עוד ${many(st.mult, 'מהלך אחד', 'מהלכים')}`
     : st && st.dbl > 0 ? `עסקה: עוד ${many(st.dbl, 'ניקוי כפול אחד', 'ניקויים כפולים')}`
-    : run.daily ? runLabel() : '';
+    : run.daily || run.camp ? runLabel() : '';
 }
 const NO_RESCUE = ['double', 'live'];
 function showPuzzleOver() {
@@ -348,7 +507,7 @@ const puzzle = createPuzzle($('pCanvas'), {
     if (s !== lastScore) { const p = $('pScore').parentElement; p.classList.remove('pop'); void p.offsetWidth; p.classList.add('pop'); lastScore = s; }
     // the best score is saved as it is beaten, so leaving mid-game keeps it
     if (s > save.bestP) { save.bestP = s; persist(); $('pBestTop').textContent = s.toLocaleString('en-US'); }
-    dailyScore(s);
+    dailyScore(s); campScore(s);
     status(st);
   },
   onOver: () => { audio.gameOver(); vibrate([60, 60, 120]); say('p', me().lines.over, 'sad', 3000); clearTimeout(overTimer); overTimer = setTimeout(showPuzzleOver, 800); },
@@ -399,8 +558,8 @@ function startPuzzle(r = { daily: false }) {
   $('pAvatar').innerHTML = svgChar(c, 'idle'); react($('pAvatar'), '');
   $('pPowerName').textContent = c.ability.name;
   $('pBestTop').textContent = save.bestP.toLocaleString('en-US');
-  pCharge = 2; hammerUsed = false; lastScore = 0; moveCoins = 0;
-  puzzle.start(run.daily ? { deal: (n) => rngFor(run.date, 'p' + n) } : {}); paintPower(); paintCoins(); paintLocks();
+  pCharge = run.mod === 'charged' ? P_NEED : 2; hammerUsed = false; lastScore = 0; moveCoins = 0;
+  puzzle.start(run.daily ? { deal: (n) => rngFor(run.date, 'p' + n) } : run.mod === 'crowded' ? { junk: 6 } : {}); paintPower(); paintCoins(); paintLocks();
   setTimeout(() => say('p', c.lines.start, 'happy'), 250);
 }
 // a second finger lifting mid-drag must not bring the hint back over the held piece
@@ -444,7 +603,7 @@ const inter = createIntercept($('iCanvas'), {
     else react($('iAvatar'), 'shock');
   },
   onWaveClear: (n) => { audio.waveClear(); say('i', pick(me().lines.clear), 'happy'); addCoins(2 + n); paintHp(inter.state.health); },
-  onScore: (s) => { $('iScore').textContent = s; if (s > save.bestI) { save.bestI = s; persist(); } dailyScore(s); },
+  onScore: (s) => { $('iScore').textContent = s; if (s > save.bestI) { save.bestI = s; persist(); } dailyScore(s); campScore(s); },
   onCoins: (n) => addCoins(n),
   onWeaponHit: () => { audio.boom(true); vibrate([30, 40, 60]); shakeStage('iStage'); },
   onOver: (score, wave) => {
@@ -482,16 +641,18 @@ function startIntercept(r = { daily: false }) {
   run = r;
   runBest.intercept = save.bestI;
   show('intercept');
-  $('iRunTag').hidden = !run.daily;
-  $('iRunTag').textContent = run.daily ? runLabel(true) : '';
+  $('iRunTag').hidden = !run.daily && !run.camp;
+  $('iRunTag').textContent = run.daily || run.camp ? runLabel(true) : '';
   $('iOver').hidden = true; $('iPause').hidden = true;
   $('iCoach').hidden = save.hintI;
   const c = me(), w = weapon(c);
   $('iAvatar').innerHTML = svgChar(c, 'idle'); react($('iAvatar'), '');
   $('iWIcon').innerHTML = weaponSvg(c.weapon);
   $('iWName').textContent = w.name;
-  iCharge = 0; paintIPower(); paintCoins(); paintHp(100);
-  inter.start(c.weapon, run.daily ? { rngFor: (stage) => rngFor(run.date, 'i' + stage) } : {});
+  iCharge = run.mod === 'charged' ? I_NEED : 0; paintIPower(); paintCoins();
+  inter.start(c.weapon, run.daily ? { rngFor: (stage) => rngFor(run.date, 'i' + stage) }
+    : run.camp ? { wave: NIGHTS[run.night].wave, health: run.mod === 'crowded' ? 70 : 0 } : {});
+  paintHp(inter.state.health);
   paintLocks();
 }
 $('iAgain').addEventListener('click', () => { audio.ui(); again(startIntercept); });

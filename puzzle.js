@@ -146,6 +146,16 @@ export function createPuzzle(cv, hooks) {
   }
   const randomColor = () => (rnd() < 0.78 ? Math.floor(rnd() * BLUES) : BLUES + Math.floor(rnd() * (COLORS.length - BLUES)));
   const randomPiece = () => ({ cells: SHAPES[Math.floor(rnd() * SHAPES.length)], color: randomColor() });
+  // Bricks already on the board when the game starts (a crowded night in the campaign). At most two per
+  // row and column, so they never complete a line by themselves.
+  function junk(n) {
+    const rows = Array(N).fill(0), cols = Array(N).fill(0);
+    for (let tries = 0; n > 0 && tries < 500; tries++) {
+      const k = Math.floor(Math.random() * N * N), x = k % N, y = Math.floor(k / N);
+      if (st.grid[k] >= 0 || rows[y] >= 2 || cols[x] >= 2) continue;
+      st.grid[k] = Math.floor(Math.random() * COLORS.length); rows[y]++; cols[x]++; n--;
+    }
+  }
   // Daily: the n-th tray is three pieces from its own seeded stream, 3 draws per piece, never looking at
   // the board, so every player gets the same trays in the same order whatever they did on the board.
   // Normal play retries until one piece fits.
@@ -422,7 +432,7 @@ export function createPuzzle(cv, hooks) {
   watchDpr(() => { if (st) resize(); });
 
   return {
-    start(opts = {}) { deal = opts.deal || null; rnd = Math.random; st = fresh(); prev = null; target = null; fx = []; chips = []; pops.clear(); refill(); resize(); hooks.onScore?.(0, st); if (!raf) raf = requestAnimationFrame(draw); },
+    start(opts = {}) { deal = opts.deal || null; rnd = Math.random; st = fresh(); junk(opts.junk || 0); prev = null; target = null; fx = []; chips = []; pops.clear(); refill(); resize(); hooks.onScore?.(0, st); if (!raf) raf = requestAnimationFrame(draw); },
     stop() { cancelAnimationFrame(raf); raf = 0; drag = null; },
     pause() { cancelAnimationFrame(raf); raf = 0; drag = null; },
     resume() { if (!raf && st) raf = requestAnimationFrame(draw); },
