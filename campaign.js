@@ -81,6 +81,33 @@ export const DILEMMAS = [
     b: { label: 'להאשים את העכברוש', trust: -10, note: 'לעכברוש יש אליבי.' } },
 ];
 
+// One surprise a night: someone barges into the run with a line, and something small happens, said on screen.
+// The satire the creators describe: politicians and the media using the people in the shelter.
+// fx (main.js applies it): shuffle, live, clearCenter (puzzle abilities), drain or fill (the ability meter or the
+// weapon), slow, shield, heal (interception), fine (−10 coins), none.
+export const SURPRISES = {
+  puzzle: [
+    { who: 'anchor', line: 'מבזק מתפרץ! החלפנו לכם את החלקים. אין לנו מושג למה', fx: 'shuffle', what: 'החלקים במגש הוחלפו' },
+    { who: 'dress', line: 'רגע, אני מעלה אתכם לסטורי! תחייכו!', fx: 'live', what: 'ניקוד כפול ל־5 מהלכים' },
+    { who: 'dovra', line: 'הודעה רשמית: אין שינוי בהנחיות', fx: 'none', what: 'לא קרה כלום. כרגיל' },
+    { who: 'pm', line: 'אני רוצה להודות לאזרחים הגיבורים. בעיקר לעצמי', fx: 'drain', what: 'לקח את הקרדיט: מד היכולת התאפס' },
+    { who: 'rat', line: 'שמעתי שיש פה פירורים', fx: 'clearCenter', what: 'כרסם את מרכז הלוח' },
+    { who: 'vaad', line: 'מי השאיר ארגזים בממ״ד? יש קנס', fx: 'fine', what: 'קנס של 10 מטבעות' },
+    { who: 'general', line: 'הבאתי תוכנית. סודית. גם ממני', fx: 'fill', what: 'מד היכולת התמלא' },
+  ],
+  intercept: [
+    { who: 'pm', line: 'אני מצטלם ליד הכיפה. תזיזו את הטילים מהפריים', fx: 'drain', what: 'לקח את הקרדיט: הנשק התרוקן' },
+    { who: 'chain', line: 'הבאתי יירוטים בשקית. לא שואלים מאיפה', fx: 'fill', what: 'הנשק המיוחד טעון' },
+    { who: 'anchor', line: 'אנחנו בשידור חי! טילים, לאט בבקשה, בשביל המצלמה', fx: 'slow', what: 'הטילים מאטים לכמה שניות' },
+    { who: 'dovra', line: 'הודעה רשמית: אין שינוי בהנחיות', fx: 'none', what: 'לא קרה כלום. כרגיל' },
+    { who: 'general', line: 'פרשנו כיפה מעל הבית. זמנית. כמו הכל', fx: 'shield', what: 'העיר מוגנת ל־8 שניות' },
+    { who: 'savta', line: 'מרק לכל מי שמיירט!', fx: 'heal', what: 'העיר מתחזקת: +20' },
+    { who: 'vaad', line: 'מי ירה מהגג בלי אישור ועד?', fx: 'fine', what: 'קנס של 10 מטבעות' },
+  ],
+  // The missile night always gets this one.
+  iran: { who: 'pm', line: 'הכרזתי על ניצחון מוחלט. אפשר לצאת מהממ״ד', fx: 'none', what: 'הטילים לא קיבלו את ההודעה' },
+};
+
 export const clampTrust = (t) => Math.max(0, Math.min(100, t));
 export const fresh = () => ({ v: 1, night: 0, trust: START_TRUST, total: 0, scores: [], hits: [], mod: null, used: [],
   stage: 'ready', last: null, dilemma: null, end: null });

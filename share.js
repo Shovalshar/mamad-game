@@ -22,10 +22,34 @@ export const band = (game, score) => GAMES[game].bands.filter((b) => score >= b)
 const quoteOf = (c, b) => [c.lines.over, c.lines.clear[0], c.lines.combo][b];
 
 const points = (n) => (n === 1 ? 'נקודה אחת' : `${n.toLocaleString('en-US')} נקודות`);
-export function shareText({ game, score, daily, title }) {
-  if (game === 'campaign') return `${GAMES.campaign.name}: ${title}. ${points(score)}. נסו לשרוד`;
-  const tag = daily ? ` באתגר היומי #${daily.n}${daily.counted ? '' : ' (לא נספר)'}` : '';
-  return `${GAMES[game].name}: ${points(score)}${tag}. נסו לעקוף`;
+const many = (n, one, plural) => (n === 1 ? one : `${n} ${plural}`);
+const ICON = { puzzle: '🧱', intercept: '🚀' };
+// The share text, like Wordle and Connections: a few emoji lines that tell how the run went without a picture,
+// the funny line for the score, and a dare. stats: puzzle { lines, top }, interception { wave, kills },
+// campaign { path: [{ game, hit }] (hit null for a night not played), trust }.
+export function shareText({ game, score, daily, title, stats = {} }) {
+  const out = [];
+  if (game === 'campaign') {
+    out.push(`ממ״ד · ${GAMES.campaign.name} 🌙`);
+    if (stats.path) out.push(stats.path.map((n) => ICON[n.game] + (n.hit == null ? '⬛' : n.hit ? '✅' : '❌')).join(' '));
+    if (stats.trust != null) {
+      const on = Math.round(stats.trust / 10);
+      out.push(`אמון הבניין ${(stats.trust <= 25 ? '🟥' : stats.trust >= 70 ? '🟩' : '🟨').repeat(on)}${'⬜'.repeat(10 - on)} ${stats.trust}`);
+    }
+    out.push(`${points(score)}`, `״${title}״`, 'נסו לשרוד');
+    return out.join('\n');
+  }
+  out.push(`ממ״ד · ${GAMES[game].name} ${ICON[game]}`);
+  if (daily) out.push(`אתגר יומי #${daily.n}${daily.counted ? '' : ' (לא נספר)'}`);
+  if (game === 'intercept' && stats.wave) {
+    out.push('🟩'.repeat(Math.min(stats.wave - 1, 9)) + '💥' + ` שלב ${stats.wave}`);
+    out.push(`🎯 ${many(stats.kills || 0, 'יירוט אחד', 'יירוטים')} · ${points(score)}`);
+  } else {
+    out.push(points(score));
+    if (stats.lines != null) out.push(`🧹 ${many(stats.lines, 'שורה אחת', 'שורות')}` + (stats.top > 1 ? ` · 🔥 קומבו x${stats.top}` : ''));
+  }
+  out.push(`״${GAMES[game].lines[band(game, score)]}״`, 'נסו לעקוף');
+  return out.join('\n');
 }
 
 async function fontsReady() {
@@ -219,6 +243,6 @@ export function shareCard(blob, info) {
   if (withFile && navigator.share && can(withFile)) return send(withFile);
   // No file sharing here: share the link if the browser can, else save the picture.
   if (navigator.share && (!navigator.canShare || can(textOnly))) return send(textOnly);
-  if (blob) { download(blob, name); return Promise.resolve('download'); }
+  if (blob) { download(blob, name); navigator.clipboard?.writeText(`${text}\n${PLAY_URL}`).catch(() => {}); return Promise.resolve('download'); }
   return Promise.resolve('failed');
 }

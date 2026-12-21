@@ -518,6 +518,14 @@ export function createIntercept(cv, hooks) {
       return true;
     },
     pause() { cancelAnimationFrame(raf); raf = 0; },
+    // A surprise from outside the game (a campaign night): a weapon's effect without the weapon, or health.
+    boost(effect) {
+      if (!st || st.phase === 'over') return false;
+      if (effect === 'heal') st.health = Math.min(100, st.health + 20);
+      if (effect === 'shield') st.shield = 8;
+      if (effect === 'slow') { st.slow = 4; st.slowF = 0.4; }
+      return true;
+    },
     resume() { if (!raf && st && st.phase !== 'over') { last = performance.now(); raf = requestAnimationFrame(frame); } },
     get paused() { return !raf; },
     // Kills the weapon should cost at the current stage: the sky fills faster every stage, so a fixed

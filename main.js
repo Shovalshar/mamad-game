@@ -5,9 +5,14 @@ import { createIntercept } from './intercept.js';
 import { SKYLINE, HOUSE, EARTH_TILE, WEAPONS, weaponSvg } from './art.js';
 import { today, dayNumber, gameOf, shortDate, msToNext, countdown, rngFor, streakNow, claim, parseDay } from './daily.js';
 import { GAMES, renderCard, shareCard } from './share.js';
-import { NIGHTS, MODS, WIN, MISS, reward, parse as parseCamp, fresh as freshCamp, endNight, choose, dilemmaById, pickedOption, title as campTitle } from './campaign.js';
+import { NIGHTS, MODS, WIN, MISS, SURPRISES, reward, parse as parseCamp, fresh as freshCamp, endNight, choose, dilemmaById, pickedOption, title as campTitle } from './campaign.js';
+
+import { FULL } from './edition.js';
+import { duetFor } from './duets.js';
 
 const $ = (id) => document.getElementById(id);
+// The base version shows only the two games and the characters: no daily, 5 nights, sharing or duets.
+document.body.classList.toggle('basic', !FULL);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const store = {
   get(k, d) { try { const v = localStorage.getItem('mamad2-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -106,7 +111,9 @@ function react(av, kind) {
 // Speech bubble + mood face + a body reaction. The face goes back to idle when the bubble closes.
 function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
   const bubble = $(where + 'Bubble'), av = where === 'hero' ? $('heroChar') : $(where + 'Avatar');
+  clearTimeout(timers[where + 'd']);
   bubble.textContent = text;
+  bubble.classList.remove('duet');
   bubble.classList.add('show');
   av.innerHTML = svgChar(me(), mood === 'ability' ? 'happy' : mood);
   react(av, reaction);
@@ -115,6 +122,30 @@ function say(where, text, mood = 'happy', ms = 2200, reaction = mood) {
     bubble.classList.remove('show');
     if (!av.classList.contains('react-over')) av.innerHTML = svgChar(me(), 'idle');
   }, ms);
+}
+
+// Another character's line in the same bubble, with their face and name.
+function guestSay(where, who, text, ms) {
+  const bubble = $(where + 'Bubble'), face = document.createElement('span'), name = document.createElement('b');
+  face.className = 'guest'; face.innerHTML = svgChar(who, 'happy');
+  name.textContent = who.name + ': ';
+  bubble.replaceChildren(face, name, text);
+  bubble.classList.add('show', 'duet');
+  clearTimeout(timers[where]);
+  timers[where] = setTimeout(() => bubble.classList.remove('show'), ms);
+}
+// A duet (duets.js) for this moment, if the character has one, `chance` of the time. Returns false when
+// none played, so the caller says the usual line: `duet(...) || say(...)`.
+function duet(where, at, chance = 1, mood = 'happy') {
+  if (!FULL || Math.random() >= chance) return false;
+  const d = duetFor(save.sel, at);
+  if (!d) return false;
+  const mine = d.a === save.sel, other = byId(mine ? d.b : d.a), [first, second] = d.lines;
+  if (mine) say(where, first, mood, 2000); else guestSay(where, other, first, 2200);
+  timers[where + 'd'] = setTimeout(() => {
+    if (mine) guestSay(where, other, second, 2600); else say(where, second, mood, 2400);
+  }, mine ? 1800 : 2000);
+  return true;
 }
 
 const SCREENS = ['home', 'chars', 'daily', 'camp', 'puzzle', 'intercept'];
@@ -148,7 +179,7 @@ function renderHome() {
   paintDailyBadge();
   paintCampBadge();
 }
-$('heroChar').addEventListener('click', () => { const c = me(); say('hero', pick([c.lines.start, ...c.lines.clear, c.lines.combo, c.lines.hit]), pick(['happy', 'happy', 'shock'])); });
+$('heroChar').addEventListener('click', () => { const c = me(); duet('hero', Math.random() < 0.5 ? 'tap' : 'start', 0.5) || say('hero', pick([c.lines.start, ...c.lines.clear, c.lines.combo, c.lines.hit]), pick(['happy', 'happy', 'shock'])); });
 function paintToggles() {
   $('musicBtn').classList.toggle('off', !save.music);
   $('sfxBtn').classList.toggle('off', !save.sfx);
@@ -226,7 +257,7 @@ function paintDailyTag(id) {
   el.classList.toggle('hit', !!run.camp && !campLeft());
   el.classList.toggle('off', run.daily && !run.counted);
   $(game + 'Again').textContent = run.camp ? 'לבוקר' : game === 'p' ? 'עוד סיבוב' : 'עוד סבב';
-  $(game + 'Share').hidden = !!run.camp;
+  $(game + 'Share').hidden = !FULL || !!run.camp;
 }
 
 // ---------- share ----------
@@ -234,9 +265,10 @@ function paintDailyTag(id) {
 // calls navigator.share straight away, inside the tap (iOS drops the share sheet after an await).
 const cards = {};
 const shareBtn = { puzzle: 'pShare', intercept: 'iShare', campaign: 'cShare' };
-function prepareCard(game, score, best, prevBest) {
+function prepareCard(game, score, best, prevBest, stats) {
+  if (!FULL) return;
   const btn = $(shareBtn[game]);
-  const c = cards[game] = { info: { game, score, best, record: score > prevBest, char: me(),
+  const c = cards[game] = { info: { game, score, best, record: score > prevBest, char: me(), stats,
     daily: run.daily ? { n: run.n, label: run.label, counted: run.counted } : null }, blob: null, ready: false };
   btn.disabled = true; btn.textContent = 'שתפו';
   renderCard(c.info).catch((e) => { console.warn('share card', e); return null; }).then((blob) => {
@@ -357,6 +389,7 @@ function drawCamp() {
         <li><b>כל לילה:</b> סבב אחד ויעד נקודות (המספר מתחת לכל לילה)</li>
         <li><b>עברתם את היעד:</b> אמון ${signed(WIN)} ומטבעות. <b>לא עברתם:</b> אמון ${signed(MISS)}</li>
         <li><b>בבוקר:</b> דילמה מהשכנים. הבחירה משנה את האמון ואת הלילה הבא</li>
+        <li><b>באמצע הלילה:</b> מישהו תמיד מתפרץ לממ״ד. לטוב או לרע</li>
         <li><b>אמון 0:</b> הודחתם. <b>שרדתם 5 לילות:</b> תואר לפי האמון</li>
       </ul>
       <button class="btn btn-green" id="cGo" type="button"><b>להתחיל</b></button>`;
@@ -426,6 +459,7 @@ function drawCamp() {
   if (cards.campaign?.key === key && cards.campaign.ready) { $('cShare').disabled = false; return; }
   const card = cards.campaign = { key, ready: false, blob: null,
     info: { game: 'campaign', score: c.total, best: Math.max(best, c.total), record, char: me(), daily: null, title: t,
+      stats: { trust: c.trust, path: NIGHTS.map((n, i) => ({ game: n.game, hit: i < c.scores.length ? c.hits[i] : null })) },
       tag: `${many(c.scores.length, 'לילה אחד', 'לילות')} · אמון ${c.trust}` } };
   renderCard(card.info).catch((e) => { console.warn('share card', e); return null; }).then((blob) => {
     if (cards.campaign !== card) return;
@@ -440,6 +474,62 @@ function startCampNight() {
   const n = NIGHTS[c.night], r = { camp: true, daily: false, night: c.night, mod: c.mod };
   if (n.game === 'puzzle') startPuzzle(r); else startIntercept(r);
 }
+
+// ---------- campaign: one surprise a night ----------
+// A while into the night someone barges in (campaign.js SURPRISES): a card at the top of the game with
+// who, their line and what it did, and the effect happens right then. Never during an ability preview.
+let surprise = null;
+function armSurprise() {
+  surprise = null;
+  if (!FULL || !run.camp) return;
+  const n = NIGHTS[run.night], r = Math.floor(Math.random() * 5);
+  // puzzle: after this many pieces placed; interception: after this many seconds of play
+  surprise = { game: n.game, iran: !!n.iran, left: n.game === 'puzzle' ? 5 + r : 10 + 2 * r };
+}
+// An effect that would change nothing right now is left out of the draw.
+function surpriseFits(s) {
+  const p = surprise.game === 'puzzle';
+  if (s.fx === 'drain') return p ? pCharge > 0 : iCharge > 0;
+  if (s.fx === 'fill') return p ? pCharge < P_NEED : iCharge < iNeed();
+  if (s.fx === 'live') return !puzzle.state.mult && !puzzle.state.dbl;
+  if (s.fx === 'heal') return inter.state.health < 100;
+  if (s.fx === 'fine') return save.coins >= 10;
+  return true;
+}
+function fireSurprise() {
+  const game = surprise.game, s = surprise.iran ? SURPRISES.iran : pick(SURPRISES[game].filter(surpriseFits));
+  surprise = null;
+  if (['shuffle', 'live', 'clearCenter'].includes(s.fx)) puzzle.useAbility(s.fx);
+  if (s.fx === 'drain') { if (game === 'puzzle') pCharge = 0; else iCharge = 0; }
+  if (s.fx === 'fill') { if (game === 'puzzle') pCharge = P_NEED; else iCharge = iNeed(); }
+  if (['heal', 'shield', 'slow'].includes(s.fx)) inter.boost(s.fx);
+  if (s.fx === 'fine') addCoins(-10);
+  if (game === 'puzzle') { paintPower(); status(puzzle.state); } else { paintIPower(); paintHp(inter.state.health); }
+  const where = game === 'puzzle' ? 'p' : 'i', el = $(where + 'Surprise'), who = byId(s.who);
+  el.innerHTML = `<span class="s-face">${svgChar(who, 'happy')}</span><div><b></b><p></p><small></small></div>`;
+  el.querySelector('b').textContent = who.name;
+  el.querySelector('p').textContent = `״${s.line}״`;
+  el.querySelector('small').textContent = s.what;
+  el.hidden = false; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  clearTimeout(timers[where + 's']);
+  timers[where + 's'] = setTimeout(() => { el.hidden = true; }, 4600);
+  audio.siren(0.6); vibrate([30, 40, 30]);
+  react($(where + 'Avatar'), 'shock');
+}
+// After a piece lands (and its clear has played): only on a live board with nothing being aimed or previewed.
+function puzzleSurprise() {
+  if (!surprise || surprise.game !== 'puzzle' || --surprise.left > 0) return;
+  setTimeout(() => {
+    if (!surprise || !run.camp || current !== 'puzzle' || puzzleLocked() || puzzle.state.over || puzzle.targeting || puzzle.previewing) return;
+    fireSurprise();
+  }, 450);
+}
+function interceptSurprise(st) {
+  if (!surprise || surprise.game !== 'intercept' || st.phase !== 'play' || --surprise.left > 0) return;
+  if (inter.paused || !$('iPause').hidden || !$('iOver').hidden) return;
+  fireSurprise();
+}
+const hideSurprise = () => { ['p', 'i'].forEach((w) => { clearTimeout(timers[w + 's']); $(w + 'Surprise').hidden = true; }); };
 
 // ---------- characters ----------
 let viewing = save.sel;
@@ -531,7 +621,7 @@ function showPuzzleOver() {
   r.hidden = !(pCharge >= P_NEED && !NO_RESCUE.includes(c.ability.id));
   r.textContent = `להציל עם ״${c.ability.name}״`;
   paintDailyTag('pDTag');
-  prepareCard('puzzle', st.score, save.bestP, runBest.puzzle);
+  prepareCard('puzzle', st.score, save.bestP, runBest.puzzle, { lines: st.lines, top: st.top });
   $('pOver').hidden = false;
   paintLocks();
 }
@@ -540,7 +630,7 @@ const puzzle = createPuzzle($('pCanvas'), {
   // the hint steps aside while a piece is dragged and comes back if it didn't land
   onPick: () => { audio.pick(); $('pCoach').hidden = true; },
   // the hint goes away after the first piece actually lands on the board
-  onPlace: (n) => { audio.place(n); moveCoins = 0; bestBeforeMove = save.bestP; if (!save.hintP) { save.hintP = true; persist(); $('pCoach').hidden = true; } },
+  onPlace: (n) => { audio.place(n); puzzleSurprise(); moveCoins = 0; bestBeforeMove = save.bestP; if (!save.hintP) { save.hintP = true; persist(); $('pCoach').hidden = true; } },
   onInvalid: () => audio.invalid(),
   onClear: ({ lines, streak, gain, coins, empty }) => {
     audio.clear(lines, streak);
@@ -552,7 +642,7 @@ const puzzle = createPuzzle($('pCanvas'), {
     addCoins(moveCoins);
     pCharge = Math.min(P_NEED, pCharge + lines);
     const c = me();
-    if (lines >= 2 || streak >= 3 || empty) say('p', c.lines.combo, 'happy');
+    if (lines >= 2 || streak >= 3 || empty) duet('p', 'clear', 0.35) || say('p', c.lines.combo, 'happy');
     else say('p', pick(c.lines.clear), 'happy', Math.random() < 0.6 ? 1800 : 900);
     paintPower();
   },
@@ -564,7 +654,7 @@ const puzzle = createPuzzle($('pCanvas'), {
     dailyScore(s); campScore(s);
     status(st);
   },
-  onOver: () => { audio.gameOver(); vibrate([60, 60, 120]); say('p', me().lines.over, 'sad', 3000); clearTimeout(overTimer); overTimer = setTimeout(showPuzzleOver, 800); },
+  onOver: () => { audio.gameOver(); vibrate([60, 60, 120]); duet('p', 'over', 0.5, 'sad') || say('p', me().lines.over, 'sad', 3000); clearTimeout(overTimer); overTimer = setTimeout(showPuzzleOver, 800); },
   onRevive: () => { clearTimeout(overTimer); $('pOver').hidden = true; paintLocks(); $('pAvatar').innerHTML = svgChar(me(), 'idle'); react($('pAvatar'), ''); },
   onTargetHit: (id) => { hammerUsed = true; audio.boom(id !== 'hammer'); vibrate(30); if (id !== 'hammer') shakeStage('pStage'); },
   onTargetDone: () => { pCharge = 0; hammerUsed = false; closeAb(); say('p', me().lines.ability, 'ability'); paintPower(); status(puzzle.state); if (puzzle.state.over) showPuzzleOver(); },
@@ -648,7 +738,7 @@ function startPuzzle(r = { daily: false }) {
   runBest.puzzle = save.bestP;
   show('puzzle');
   clearTimeout(overTimer);
-  $('pOver').hidden = true; $('pPause').hidden = true; closeAb();
+  $('pOver').hidden = true; $('pPause').hidden = true; closeAb(); hideSurprise(); armSurprise();
   $('pCoach').hidden = save.hintP;
   const c = me();
   $('pAvatar').innerHTML = svgChar(c, 'idle'); react($('pAvatar'), '');
@@ -656,7 +746,7 @@ function startPuzzle(r = { daily: false }) {
   $('pBestTop').textContent = save.bestP.toLocaleString('en-US');
   pCharge = run.mod === 'charged' ? P_NEED : 2; hammerUsed = false; lastScore = 0; moveCoins = 0;
   puzzle.start(run.daily ? { deal: (n) => rngFor(run.date, 'p' + n) } : run.mod === 'crowded' ? { junk: 6 } : {}); paintPower(); paintCoins(); paintLocks();
-  setTimeout(() => say('p', c.lines.start, 'happy'), 250);
+  setTimeout(() => duet('p', 'start', 0.5) || say('p', c.lines.start, 'happy'), 250);
 }
 // a second finger lifting mid-drag must not bring the hint back over the held piece
 const restoreCoach = () => setTimeout(() => { if (!save.hintP && current === 'puzzle' && !puzzle.dragging) $('pCoach').hidden = false; });
@@ -685,8 +775,9 @@ function paintIPower() {
   $('iPower').classList.toggle('ready', iCharge >= iNeed());
 }
 const inter = createIntercept($('iCanvas'), {
-  onWave: (n) => { audio.siren(2.2); vibrate([200, 100, 200]); $('iLvl').textContent = n; paintIPower(); const c = me(); say('i', n === 1 ? c.lines.start : c.lines.wave, 'shock', 2400); },
-  onTick: (sec) => {
+  onWave: (n) => { audio.siren(2.2); vibrate([200, 100, 200]); $('iLvl').textContent = n; paintIPower(); const c = me(); duet('i', n === 1 ? 'start' : 'wave', n === 1 ? 0.5 : 0.35, 'shock') || say('i', n === 1 ? c.lines.start : c.lines.wave, 'shock', 2400); },
+  onTick: (sec, st) => {
+    interceptSurprise(st);
     $('iTimer').textContent = `00:${String(sec).padStart(2, '0')}`;
     $('iTimer').parentElement.classList.toggle('low', sec <= 5 && sec > 0);
   },
@@ -697,10 +788,10 @@ const inter = createIntercept($('iCanvas'), {
   onHit: (h) => {
     audio.boom(true); vibrate(80); paintHp(h);
     const hp = $('iHp'); hp.classList.remove('hit'); void hp.offsetWidth; hp.classList.add('hit');
-    if (performance.now() - lastHitSay > 3000) { lastHitSay = performance.now(); say('i', me().lines.hit, 'shock', 1800); }
+    if (performance.now() - lastHitSay > 3000) { lastHitSay = performance.now(); duet('i', 'hit', 0.35, 'shock') || say('i', me().lines.hit, 'shock', 1800); }
     else react($('iAvatar'), 'shock');
   },
-  onWaveClear: (n) => { audio.waveClear(); say('i', pick(me().lines.clear), 'happy'); addCoins(2 + n); paintHp(inter.state.health); },
+  onWaveClear: (n) => { audio.waveClear(); duet('i', 'clear', 0.3) || say('i', pick(me().lines.clear), 'happy'); addCoins(2 + n); paintHp(inter.state.health); },
   onScore: (s) => { $('iScore').textContent = s; if (s > save.bestI) { save.bestI = s; persist(); } dailyScore(s); campScore(s); },
   onCoins: (n) => addCoins(n),
   onWeaponHit: () => { audio.boom(true); vibrate([30, 40, 60]); shakeStage('iStage'); },
@@ -709,12 +800,12 @@ const inter = createIntercept($('iCanvas'), {
     $('iPause').hidden = true;
     if (score > save.bestI) { save.bestI = score; persist(); }
     const c = me();
-    say('i', c.lines.over, 'sad', 3000);
+    duet('i', 'over', 0.5, 'sad') || say('i', c.lines.over, 'sad', 3000);
     $('iWave').textContent = wave; $('iFinal').textContent = score; $('iBest').textContent = save.bestI;
     $('iOverArt').innerHTML = svgChar(c, 'sad');
     $('iOverLine').textContent = '״' + c.lines.over + '״';
     paintDailyTag('iDTag');
-    prepareCard('intercept', score, save.bestI, runBest.intercept);
+    prepareCard('intercept', score, save.bestI, runBest.intercept, { wave, kills: inter.state.kills });
     paintLocks();
     setTimeout(() => { if (current === 'intercept') $('iOver').hidden = false; paintLocks(); }, 1000);
   },
@@ -741,7 +832,7 @@ function startIntercept(r = { daily: false }) {
   show('intercept');
   $('iRunTag').hidden = !run.daily && !run.camp; $('iRunTag').classList.remove('hit');
   $('iRunTag').textContent = run.daily || run.camp ? runLabel(true) : '';
-  $('iOver').hidden = true; $('iPause').hidden = true;
+  $('iOver').hidden = true; $('iPause').hidden = true; hideSurprise(); armSurprise();
   $('iCoach').hidden = save.hintI;
   const c = me(), w = weapon(c);
   $('iAvatar').innerHTML = svgChar(c, 'idle'); react($('iAvatar'), '');

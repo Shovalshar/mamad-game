@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <linearGradient id="brick" x2="0" y2="1">
+      <stop stop-color="#0e2027"/><stop offset=".4" stop-color="#235660"/><stop offset="1" stop-color="#0b1c24"/>
+    </linearGradient>
+    <pattern id="wall" width="160" height="152" patternUnits="userSpaceOnUse">
+      <rect width="160" height="152" fill="#071115"/>
+      <path d="M3 3H157V73H3ZM-76 79H77V149H-76ZM83 79H236V149H83Z" fill="url(#brick)"/>
+      <path d="M32 37l15-9-4 6 19-8m67 93 11-7m-117 3 6-6" stroke="#5a9ca0" stroke-width="3" opacity=".35"/>
+    </pattern>
+    <radialGradient id="glow">
+      <stop stop-color="#fff8a0"/><stop offset=".52" stop-color="#968854"/><stop offset="1" stop-color="#1e3635"/>
+    </radialGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#c67307"/><stop offset=".18" stop-color="#ffca3b"/><stop offset=".58" stop-color="#e79408"/><stop offset="1" stop-color="#ffbd16"/>
+    </linearGradient>
+    <path id="rays" d="M247 34L256 256 281 35ZM345 54L256 256 368 64ZM439 130L256 256 454 156Z"/>
+  </defs>
+  <rect width="512" height="512" fill="url(#wall)"/>
+  <circle cx="256" cy="256" r="226" fill="url(#glow)" stroke="#e4be65" stroke-width="5"/>
+  <g fill="#ffe59c" opacity=".2">
+    <use href="#rays"/><use href="#rays" transform="rotate(90 256 256)"/>
+    <use href="#rays" transform="rotate(180 256 256)"/><use href="#rays" transform="rotate(270 256 256)"/>
+  </g>
+  <circle cx="256" cy="256" r="166" stroke="#ffe28a" stroke-width="5" fill="none"/>
+  <g transform="translate(256 256) rotate(13) scale(3.52) translate(-50 -50)" stroke="#130d0b" stroke-width="3">
+    <path d="M36 45L17 58l9 39 8-27 1 10q15 6 31 0l1-13 5 30 12-35-17-20Z" fill="#e0930b"/>
+    <path d="M19 59l15-11v4L22 60l4 29Zm50 7 3 1 1 20Z" fill="#ffdc57" stroke="none"/>
+    <path d="M32 79l-.5-56 1-4L51 2l19 16-2 62q-17 6-36-1Z" fill="url(#gold)"/>
+    <path d="M35 24l5 1-1 54-4-1Zm15-19 4 16-2 60-3-.5Zm12 15-2 60-2-1 2-58Z" fill="#ffd34b" stroke="none"/>
+    <path d="M37 45l1-18m-1 24v1" stroke="#fffbcc" stroke-width="2"/>
+    <g stroke-width="1.35" fill="none">
+      <path d="M32 21q18 3 38-3M32 26q20 4 38-2M32 74q18 6 36 0M36 76l-1 4m6-3v4m5-4v5m5-5 1 5m4-5 1.5 5m4-6 2 5"/>
+      <path d="M51 3Q38 21 48 38q-9-6-15-19Z" fill="#982d17"/>
+      <path d="M37 15l8-4-2 6Zm-3 3 9 2-6 3Zm5 7 4-2v5Zm3 5 3-1 1 5ZM54 8q-4 6 9 9l-2 2q3-2-1-4Z" fill="#fff6ca"/>
+      <path d="M55 9q-2 4 1 4l1-1" fill="#121017"/>
+      <path d="M41 62l1-15 6 10 2-13 5 12 6-12-.5 16M41 66c0-5 19-7 19-2s-19 6-19 2Z" stroke-width="1.8"/>
+    </g>
+  </g>
+</svg>

@@ -34,7 +34,7 @@ export function createPuzzle(cv, hooks) {
   // deal(n) gives the seeded stream for the n-th tray of the daily challenge; null in normal play.
   let deal = null, rnd = Math.random;
 
-  const fresh = () => ({ grid: Array(N * N).fill(-1), tray: [null, null, null], score: 0, streak: 0, over: false, mult: 0, dbl: 0, hammer: 0, deals: 0 });
+  const fresh = () => ({ grid: Array(N * N).fill(-1), tray: [null, null, null], score: 0, streak: 0, over: false, mult: 0, dbl: 0, hammer: 0, deals: 0, lines: 0, top: 0 });
 
   // Fit shaft + board + tray (11.8 cells tall) into the stage box, both ways.
   function resize() {
@@ -229,6 +229,7 @@ export function createPuzzle(cv, hooks) {
       gain *= boost;
       if (st.dbl > 0) { gain *= 2; coinMul = 2; st.dbl--; }
       st.score += gain;
+      st.lines += lines; st.top = Math.max(st.top, st.streak);
       shake = Math.min(12, 3 + lines * 3);
       hooks.onClear?.({ lines, streak: st.streak, gain, coins: lines * coinMul, empty: st.grid.every((v) => v < 0) });
     } else st.streak = 0;

@@ -1,9 +1,11 @@
 // Offline app shell. Same-origin files are network-first, so a new deploy shows up on the next load
 // while online; the cache is the fallback offline. Bump VERSION when the shell list changes.
-const PREFIX = 'mamad-';
-const VERSION = PREFIX + 'v12';
+// The base version (/basic/) is a second copy on the same origin: its caches get their own name, so neither
+// copy's cleanup deletes the other's.
+const PREFIX = new URL(self.registration.scope).pathname.endsWith('/basic/') ? 'mamad-basic-v' : 'mamad-v';
+const VERSION = PREFIX + '13';
 const SHELL = [
-  './', 'index.html', 'style.css', 'main.js', 'audio.js', 'characters.js', 'art.js', 'puzzle.js', 'intercept.js', 'daily.js', 'share.js', 'campaign.js',
+  './', 'index.html', 'style.css', 'main.js', 'audio.js', 'characters.js', 'art.js', 'puzzle.js', 'intercept.js', 'daily.js', 'share.js', 'campaign.js', 'duets.js', 'edition.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   'fonts/fredoka-hebrew.woff2', 'fonts/fredoka-latin.woff2', 'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2',
 ];
