@@ -939,6 +939,8 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) onHidden(false); }
 // ---------- boot ----------
 paintToggles();
 show('home');
+window.__mamadDrawn = true;
+window.dispatchEvent(new Event('mamad:drawn'));
 setTimeout(() => say('hero', me().lines.start, 'happy', 2600), 500);
 // Ask the browser not to clear the save under storage pressure. Only for the installed app: Firefox
 // would otherwise show a permission prompt to someone who just opened a link.
