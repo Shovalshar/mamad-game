@@ -3,9 +3,9 @@
 // The base version (/basic/) is a second copy on the same origin: its caches get their own name, so neither
 // copy's cleanup deletes the other's.
 const PREFIX = new URL(self.registration.scope).pathname.endsWith('/basic/') ? 'mamad-basic-v' : 'mamad-v';
-const VERSION = PREFIX + '18';
+const VERSION = PREFIX + '19';
 const SHELL = [
-  './', 'index.html', 'style.css', 'main.js', 'audio.js', 'characters.js', 'art.js', 'puzzle.js', 'intercept.js', 'daily.js', 'share.js', 'campaign.js', 'duets.js', 'edition.js',
+  './', 'index.html', 'style.css', 'boot.js', 'main.js', 'audio.js', 'characters.js', 'art.js', 'puzzle.js', 'intercept.js', 'daily.js', 'share.js', 'campaign.js', 'duets.js', 'edition.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   'fonts/fredoka-hebrew.woff2', 'fonts/fredoka-latin.woff2', 'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2',
 ];

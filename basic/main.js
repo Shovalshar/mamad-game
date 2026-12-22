@@ -607,9 +607,14 @@ function renderChars() {
     grid.append(b);
   });
   grid.scrollTop = top;
-  const c = byId(viewing), owned = save.owned.includes(c.id), w = weapon(c);
+  const c = byId(viewing);
+  sizeDetail();
+  fillDetail(c);
   $('detailArt').innerHTML = svgChar(c, 'happy');
   react($('detailArt'), 'happy');
+}
+function fillDetail(c) {
+  const owned = save.owned.includes(c.id), w = weapon(c);
   $('detailName').textContent = c.name;
   $('detailTag').textContent = c.tag;
   if (c.invented) $('detailTag').insertAdjacentHTML('beforeend', '<span class="invented">דמות שהמצאנו ל־POC, לא מהסרטון</span>');
@@ -625,6 +630,13 @@ function renderChars() {
   else if (save.coins >= c.price) btn.textContent = `לפתוח ב־${many(c.price, 'מטבע אחד', 'מטבעות')}`;
   else { const n = c.price - save.coins; btn.textContent = n === 1 ? 'חסר מטבע אחד' : `חסרים ${n} מטבעות`; btn.disabled = true; }
 }
+// Texts wrap to different line counts per character; hold the panel at the tallest one so the grid below never jumps.
+function sizeDetail() {
+  const d = $('detail');
+  d.style.minHeight = '';
+  d.style.minHeight = Math.max(...CHARACTERS.map((c) => { fillDetail(c); return d.offsetHeight; })) + 'px';
+}
+addEventListener('resize', () => { if (current === 'chars') { sizeDetail(); fillDetail(byId(viewing)); } });
 $('detailBtn').addEventListener('click', () => {
   const c = byId(viewing);
   if (!save.owned.includes(c.id)) {

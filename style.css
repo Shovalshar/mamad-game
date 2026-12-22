@@ -17,6 +17,9 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+/* Hidden until the fonts are in (main.js adds .ready), so the first frame already has its final layout. */
+html:not(.ready) body > * { visibility: hidden; animation: reveal 0s 2s forwards; }
+@keyframes reveal { to { visibility: visible; } }
 body { position: fixed; inset: 0; background: var(--sky); color: var(--ol); font-family: var(--body);
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 img, svg { -webkit-user-drag: none; }
@@ -56,6 +59,8 @@ body[data-screen="chars"] .bg-chars, body[data-screen="camp"] .bg-chars, body[da
 #chars .grid { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; align-content: start;
   margin-inline: -4px; padding: 4px 4px 8px; }
 #chars .detail, #chars .screen-title, #chars .poc-note { flex: none; }
+#chars .detail-text { align-self: stretch; }
+#detailBtn { margin-top: auto; }
 
 .topbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
 .toggles { display: flex; gap: 6px; }
