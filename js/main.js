@@ -204,7 +204,7 @@ function show(name) {
   current = name;
   document.body.dataset.screen = name;
   document.querySelector('meta[name="theme-color"]').content = THEME[name];
-  audio.setTempo(name === 'intercept' ? 132 : 112);
+  audio.setTrack(name === 'intercept' ? 'intercept' : 'home');
   window.scrollTo(0, 0);
   if (name === 'home') renderHome();
   if (name === 'chars') renderChars();
